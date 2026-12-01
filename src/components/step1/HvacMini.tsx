@@ -307,7 +307,7 @@ export default function HvacMini({ prefill = null, initialMode = 'estimate', pic
               ? (lang === 'en' ? `Wall A/C cleaning is $${HVAC_MAINT_FEE} for the first unit and $${WALL_AC_EXTRA_FEE} for each additional one — $${wallAcTotal(bookUnits)} for ${bookUnits}.` : `Le nettoyage de climatiseur mural est de ${HVAC_MAINT_FEE} $ pour la première unité et ${WALL_AC_EXTRA_FEE} $ par unité additionnelle — ${wallAcTotal(bookUnits)} $ pour ${bookUnits}.`)
               : mode === 'maintenance'
               ? (lang === 'en' ? `Maintenance is $${HVAC_MAINT_FEE} per unit — ${bookUnits} × $${HVAC_MAINT_FEE} = $${bookUnits * HVAC_MAINT_FEE}.` : `L’entretien est de ${HVAC_MAINT_FEE} $ par unité — ${bookUnits} × ${HVAC_MAINT_FEE} $ = ${bookUnits * HVAC_MAINT_FEE} $.`)
-              : (lang === 'en' ? 'One $169 dispatch fee covers the visit, however many units.' : 'Un seul frais de déplacement de 169 $ couvre la visite, peu importe le nombre d’unités.')}
+              : (lang === 'en' ? 'One $169 dispatch fee covers the visit, however many units. It is charged even when the repair is done; the repair itself is extra.' : 'Un seul frais de déplacement de 169 $ couvre la visite, peu importe le nombre d’unités. Il est facturé même si la réparation est effectuée; la réparation est en sus.')}
           </p>
           {hvacUnitMinutes(bookUnits) > HVAC_MAX_VISIT_MINUTES && (
             <p className={`mt-1 text-xs font-semibold ${L('text-amber-300', 'text-amber-700')}`}>

@@ -1163,7 +1163,7 @@ export default function PreviewApp({ lead }: { lead: CapturedLead }) {
                 <p className="mt-0.5 text-xs text-slate-600">{hvacPicks.map((t) => (lang === 'en' ? t.en : t.fr)).join(' · ')}</p>
                 <p className="mt-0.5 text-[11px] font-semibold text-sky-700">
                   {hvacPicks.some((t) => t.key.includes('repair'))
-                    ? (lang === 'en' ? 'Repair/maintenance visit — $169 dispatch fee on the HVAC invoice' : 'Visite de réparation/entretien — 169 $ de frais de déplacement')
+                    ? (lang === 'en' ? 'Repair/maintenance visit — $169 dispatch fee on the HVAC invoice, repair work extra' : 'Visite de réparation/entretien — 169 $ de frais de déplacement, réparation en sus')
                     : (lang === 'en' ? 'Free on-site estimate' : 'Estimation gratuite sur place')}
                 </p>
               </div>
