@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, CheckCircle2, Home, Building2, Flame, Sparkles, Wind, Shirt, Snowflake, Sofa, Layers, Shield, Biohazard, Wrench, ThermometerSun, Heater, Droplets, Fan, Replace, Factory, SprayCan, BrickWall, Phone, Mail, Paperclip, X, MapPin, User, CalendarDays, ClipboardCheck, PackagePlus, CalendarCheck, AirVent, Thermometer, type LucideIcon, Sun } from 'lucide-react';
+import { Check, CheckCircle2, Home, Building2, Flame, Sparkles, Wind, Shirt, Snowflake, Sofa, Layers, Shield, Biohazard, Wrench, ThermometerSun, Heater, Droplets, Fan, Replace, Factory, SprayCan, BrickWall, Truck, Phone, Mail, Paperclip, X, MapPin, User, CalendarDays, ClipboardCheck, PackagePlus, CalendarCheck, AirVent, Thermometer, type LucideIcon, Sun } from 'lucide-react';
 import HvacMini, { type HvacMode, hvacVisitMinutes, hvacDurLabel, HVAC_MAINT_FEE, WALL_AC_EXTRA_FEE, wallAcTotal } from './components/step1/HvacMini';
 import AddressAutocomplete, { type AddressParts } from './components/step3/AddressAutocomplete';
 import SlotPicker from './components/SlotPicker';
@@ -742,7 +742,7 @@ export default function NewFlow() {
   };
   /* Everything the visitor picked so far — for the lead that fires only when
      they leave without booking (Anuj): stage reached + every answer. */
-  const STAGE_LABEL: Record<Stage, string> = { where: 'Address & contact details', oos: 'Out-of-area form', oosdone: 'Out-of-area lead sent', info: 'Contact details', sector: 'Residential / Commercial', category: 'Category', service: 'Service', hvac: 'HVAC time', quest: 'Questions', recommend: 'Package', addons: 'Add-ons', slots: 'Appointment', review: 'Review & book', done: 'Booked' };
+  const STAGE_LABEL: Record<Stage, string> = { where: 'Address', oos: 'Out-of-area form', oosdone: 'Out-of-area lead sent', info: 'Contact details', sector: 'Residential / Commercial', category: 'Category', service: 'Service', hvac: 'HVAC time', quest: 'Questions', recommend: 'Package', addons: 'Add-ons', slots: 'Appointment', review: 'Review & book', done: 'Booked' };
   const journeyDetail = () => ({
     stage: stage, stage_label: STAGE_LABEL[stage],
     sector: sector ?? '', category: category ?? '', service: svc?.en ?? '',
@@ -1014,20 +1014,20 @@ export default function NewFlow() {
     : svc.key === 'airduct' ? (questDone && pkgConfirmed && addonsDone)
     : questDone;
 
-  /* Step strip (Anuj — like the Francis widget): four stops (Details merged Location + Contact), each an icon; a
+  /* Step strip (Anuj — like the Francis widget): five stops, each an icon; a
      stop already passed is clickable and jumps straight back to it. */
-  type StepKey = 'details' | 'service' | 'schedule' | 'review';
+  type StepKey = 'location' | 'contact' | 'service' | 'schedule' | 'review';
   const STEPS: { key: StepKey; en: string; fr: string; icon: LucideIcon; stages: Stage[]; goTo: Stage }[] = [
-    { key: 'details', en: 'Details', fr: 'Coordonnées', icon: User, stages: ['where', 'info', 'oos'], goTo: 'where' },
+    { key: 'location', en: 'Location', fr: 'Adresse', icon: MapPin, stages: ['where'], goTo: 'where' },
+    { key: 'contact', en: 'Contact', fr: 'Contact', icon: User, stages: ['info', 'oos'], goTo: 'info' },
     { key: 'service', en: 'Service', fr: 'Service', icon: Wrench, stages: ['sector', 'category', 'service', 'quest', 'recommend', 'addons'], goTo: 'sector' },
     { key: 'schedule', en: 'Schedule', fr: 'Horaire', icon: CalendarDays, stages: ['slots', 'hvac'], goTo: 'slots' },
     { key: 'review', en: 'Review', fr: 'Réserver', icon: ClipboardCheck, stages: ['review', 'done', 'oosdone'], goTo: 'review' },
   ];
   const stepIdx = Math.max(0, STEPS.findIndex((st) => st.stages.includes(stage)));
-  /* The strip shows only once the visitor is eligible — an address inside the service area —
-     and never on the out-of-area request screens, which have no Service / Schedule / Review
-     (Anuj 2026-11-03). */
-  const stepsShown = region !== null && stage !== 'oos' && stage !== 'oosdone';
+  /* Hidden on the out-of-area request screens, which have no Service / Schedule / Review
+     (Anuj 2026-11-03); shown from the address page on, as in the two-step flow. */
+  const stepsShown = stage !== 'oos' && stage !== 'oosdone';
   const jumpTo = (i: number) => {
     if (i >= stepIdx || stage === 'done' || stage === 'oosdone' || bookState === 'loading') return;
     const st = STEPS[i];
@@ -1134,23 +1134,34 @@ export default function NewFlow() {
       <main className="bg-white px-4 py-5 sm:px-6 sm:py-6">
       <div key={stage} className={dir === 'fwd' ? 'nf-enter-fwd' : 'nf-enter-back'}>
         {/* ── 0 · WHERE ARE YOU (address first — the map pops up as soon as it's picked) ── */}
-        {/* ── 1 · DETAILS — the address and the contact form on ONE page (Anuj 2026-11-03,
-             branch combined-details-step; was Location then Contact). An address outside the
-             service area skips the contact checks: Continue opens the out-of-area request
-             form, which carries the name / phone / email over. ── */}
         {stage === 'where' && (
           <div>
-            <h1 className="text-lg font-bold text-slate-900 sm:text-xl">{lang === 'en' ? 'Let’s get you booked' : 'Réservons votre service'}</h1>
-            <p className="mt-1 text-sm text-slate-600">{lang === 'en' ? 'Your address tells us if we service your area; your contact details let us confirm the booking.' : 'Votre adresse nous indique si nous desservons votre secteur; vos coordonnées nous permettent de confirmer la réservation.'}</p>
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-sky-50 text-sky-600"><Truck className="nf-truck h-8 w-8" strokeWidth={1.75} /></div>
+            <h1 className="mt-3 text-center text-lg font-bold text-slate-900">{lang === 'en' ? 'Where are you?' : 'Où êtes-vous?'}</h1>
+            <p className="mt-1 text-center text-sm text-slate-600">{lang === 'en' ? 'Enter your address so we can check if we service your area.' : 'Entrez votre adresse pour vérifier si nous desservons votre secteur.'}</p>
             <div className="mt-5">
               <p className="mb-1 text-sm font-semibold text-slate-800">{lang === 'en' ? 'Address or postal code' : 'Adresse ou code postal'}<span className="text-red-500">*</span></p>
               <AddressAutocomplete value={addrText} onChange={(address, _p, parts?: AddressParts) => { setAddrText(address); setAddrParts(parts ?? null); setStreet(parts?.address ?? address); if (parts) { setCity(parts.city); setZip(parts.zip); } else { setCity(''); setZip(postalIn(address)); } }}
-                placeholder={lang === 'en' ? 'Start typing…' : 'Commencez à taper…'} className={`${PILL}${miss(!addressText.trim())}`} />
+                placeholder={lang === 'en' ? 'Start typing…' : 'Commencez à taper…'} className={`${PILL}${miss(!addressText.trim() || region === null)}`} />
               {addressText && (region
                 ? <p className="nf-rise mt-3 text-sm font-bold text-emerald-600">✓ {lang === 'en' ? `We service ${city.trim() || 'your area'}!` : `Nous desservons ${city.trim() || 'votre secteur'}!`}</p>
                 : null)}
             </div>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className={FOOT}>
+              {/* first step only (Anuj): an emergency tap-to-call, like the classic widget */}
+              <button type="button" onClick={() => setCallOpen(true)} className="nf-press inline-flex items-center gap-2 rounded-md px-2 py-2 text-sm font-semibold text-red-600 hover:bg-red-50"><Phone className="h-4 w-4" /> {lang === 'en' ? 'Emergency' : 'Urgence'}</button>
+              <NextBtn ok={true} label={lang === 'en' ? 'Continue' : 'Continuer'} onClick={() => { if (!addressText.trim()) { setHl(true); return; } setHl(false); go(region === null ? 'oos' : 'info'); }} />
+            </div>
+          </div>
+        )}
+
+        {/* ── 1 · YOUR INFO — today's contact form on its own page (branch two-step-flow,
+             2026-12-03): the address check comes first again, as before 2026-11-03. ── */}
+        {stage === 'info' && (
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 sm:text-xl">{lang === 'en' ? 'Now, a bit about you' : 'Maintenant, un peu sur vous'}</h1>
+            <p className="mt-1 text-sm text-slate-600">{lang === 'en' ? 'So we can confirm your booking and reach you on the day.' : 'Pour confirmer votre réservation et vous joindre le jour même.'}</p>
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {/* first + last side by side, even on phones (Anuj) */}
               <div className="grid grid-cols-2 gap-3 sm:col-span-2">
                 <label className="block"><span className={LBL}>{lang === 'en' ? 'First Name' : 'Prénom'}<span className="text-red-500">*</span></span><input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Alex" className={`${PILL}${miss(!firstName.trim())}`} /></label>
@@ -1193,17 +1204,7 @@ export default function NewFlow() {
                   : 'Je suis autorisé(e) à demander un service pour cette propriété et j’accepte d’être contacté(e) au sujet de ma demande.'}<span className="text-red-500">*</span></span>
               </label>
             </div>
-            <div className={FOOT}>
-              {/* first step only (Anuj): an emergency tap-to-call, like the classic widget */}
-              <button type="button" onClick={() => setCallOpen(true)} className="nf-press inline-flex items-center gap-2 rounded-md px-2 py-2 text-sm font-semibold text-red-600 hover:bg-red-50"><Phone className="h-4 w-4" /> {lang === 'en' ? 'Emergency' : 'Urgence'}</button>
-              <NextBtn ok={true} label={lang === 'en' ? 'Continue' : 'Continuer'} onClick={() => {
-                /* name, phone, email and the required box are checked for EVERY visitor — the
-                   out-of-area request form no longer asks for them again (Anuj 2026-11-03) */
-                const contactOk = firstName.trim() !== '' && lastName.trim() !== '' && phoneOk && emailOk && agree;
-                if (!addressText.trim() || !contactOk) { setHl(true); return; }
-                setHl(false); go(region === null ? 'oos' : 'sector');
-              }} />
-            </div>
+            <div className={FOOT}><BackBtn /><NextBtn ok={true} label={lang === 'en' ? 'Continue' : 'Continuer'} onClick={() => { if (!infoOk) { setHl(true); return; } setHl(false); go('sector'); }} /></div>
           </div>
         )}
 
@@ -1211,7 +1212,21 @@ export default function NewFlow() {
         {stage === 'oos' && (
           <div>
             <h1 className="text-lg font-bold text-slate-900 sm:text-xl">{lang === 'en' ? 'Tell us about your request' : 'Parlez-nous de votre demande'}</h1>
-            <p className="mt-1 text-sm text-slate-600">{lang === 'en' ? 'Tell us what you need and our team will get back to you shortly.' : 'Dites-nous ce dont vous avez besoin et notre équipe vous reviendra sous peu.'}</p>
+            <p className="mt-1 text-sm text-slate-600">{lang === 'en' ? 'Leave your details and our team will get back to you shortly.' : 'Laissez vos coordonnées et notre équipe vous reviendra sous peu.'}</p>
+            {/* Out-of-area visitors go straight here from the address page, so the contact form is
+               here too — the same fields and boxes as the contact page (branch two-step-flow). */}
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* first + last side by side, even on phones (Anuj) */}
+              <div className="grid grid-cols-2 gap-3 sm:col-span-2">
+                <label className="block"><span className={LBL}>{lang === 'en' ? 'First Name' : 'Prénom'}<span className="text-red-500">*</span></span><input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Alex" className={`${PILL}${miss(!firstName.trim())}`} /></label>
+                <label className="block"><span className={LBL}>{lang === 'en' ? 'Last Name' : 'Nom'}<span className="text-red-500">*</span></span><input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Taylor" className={`${PILL}${miss(!lastName.trim())}`} /></label>
+              </div>
+              {/* Email above Phone on phones, so the phone number sits right over the SMS box below
+                 (Anuj 2026-10-30); wider screens keep Phone | Email side by side. Swapped in the
+                 markup itself, not just visually, so the phone keyboard's Next goes Email → Phone. */}
+              <label className="block sm:order-2"><span className={LBL}>{lang === 'en' ? 'Email' : 'Courriel'}<span className="text-red-500">*</span></span><input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="you@example.com" className={`${PILL}${miss(!emailOk)}`} />{emailErr}</label>
+              <label className="block sm:order-1"><span className={LBL}>{lang === 'en' ? 'Phone' : 'Téléphone'}<span className="text-red-500">*</span></span><input value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} inputMode="tel" placeholder="(123) 456-7890" className={`${PILL}${miss(!phoneOk)}`} />{phoneErr}</label>
+            </div>
             <div className="mt-5">
               <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'Is this for your home or a business?' : 'Est-ce pour votre maison ou une entreprise?'}</p>
               <div className="flex flex-wrap gap-2">{([['residential', { en: 'Residential', fr: 'Résidentiel' }], ['commercial', { en: 'Commercial', fr: 'Commercial' }]] as [Sector, Bi][]).map(([id, l]) => <button key={id} type="button" onClick={() => setOosSector(id)} className={`nf-press rounded border px-3 py-1.5 text-[13px] font-medium ${oosSector === id ? CHIP_ON : CHIP}`}>{t(l)}</button>)}</div>
@@ -1233,9 +1248,37 @@ export default function NewFlow() {
               </div>
             )}
             <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder={lang === 'en' ? 'Tell us a bit about the job (optional)' : 'Parlez-nous un peu du travail (facultatif)'} className={`${PILL} mt-5 resize-y`} />
-            {/* No consent box here (Anuj 2026-11-03): the visitor already ticked "agree to be contacted"
-               on Details, and a second box bound to the same answer arrived pre-ticked, which consent
-               rules don't allow. The privacy-policy notice stays, as plain text. */}
+            {/* Order (Anuj 2026-10-30): the optional SMS box first, its consent paragraph right
+               under it, then the required authorization. Keep a space before `${` in class
+               strings: Tailwind v4 misses a class written flush against it. */}
+            <div className="mt-4 space-y-3">
+              {/* SMS — OPTIONAL, unchecked by default. The full A2P paragraph under it is always
+                 visible, so it is read before consenting; FR links go to the FR pages. Same for
+                 both brands: the texts are sent by 1 Clean Air. */}
+              <div>
+                {/* A2P / Twilio (2026-11-05): the checkbox comes FIRST and the full consent language is
+                   its own label, beside it — optional, never required to continue. */}
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input type="checkbox" checked={smsOk} onChange={(e) => setSmsOk(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-sky-600" />
+                  <span className="min-w-0">
+                    <span className="block text-sm leading-snug text-slate-700">{lang === 'en'
+                      ? 'By checking this box, you agree to receive customer care text messages from 1 Clean Air (2858-2666 Québec Inc.) at the number provided about your quote, booking and service, including appointment confirmations, scheduling updates and replies to your questions. Message frequency varies. Message and data rates may apply. Reply HELP for help or STOP to opt out at any time. Consent is not a condition of purchase.'
+                      : 'En cochant cette case, vous acceptez de recevoir des messages texte de service à la clientèle de 1 Clean Air (2858-2666 Québec Inc.) au numéro fourni concernant votre soumission, votre réservation et votre service, y compris les confirmations de rendez-vous, les mises à jour d’horaire et les réponses à vos questions. La fréquence des messages varie. Des frais de messagerie et de données peuvent s’appliquer. Répondez HELP pour de l’aide ou STOP pour vous désabonner en tout temps. Le consentement n’est pas une condition d’achat.'}</span>
+                    <span className="mt-1.5 block text-xs leading-normal text-slate-600">{lang === 'en' ? <>SMS Terms: {consentLink('https://1cleanair.ca/sms/')}</> : <>Conditions des SMS : {consentLink('https://1cleanair.ca/fr/sms/')}</>}</span>
+                    <span className="block text-xs leading-normal text-slate-600">{lang === 'en' ? <>Privacy Policy: {consentLink('https://1cleanair.ca/privacy-policy/')}</> : <>Politique de confidentialité : {consentLink('https://1cleanair.ca/fr/politique-de-confidentialite/')}</>}</span>
+                  </span>
+                </label>
+              </div>
+              {/* Authorization — REQUIRED; one wording for homes and businesses (the review page asks
+                 Owner / Tenant / Landlord). Its 'required' ring uses ring-offset, which takes no
+                 space, so this box lines up with the SMS box above. */}
+              <label className={`flex cursor-pointer items-start gap-2.5 rounded-md ${hl && !agree ? 'ring-2 ring-rose-400 ring-offset-4' : ''}`}>
+                <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-sky-600" />
+                <span className="text-sm leading-snug text-slate-800">{lang === 'en'
+                  ? 'I am authorized to request service for this property and agree to be contacted about my service request.'
+                  : 'Je suis autorisé(e) à demander un service pour cette propriété et j’accepte d’être contacté(e) au sujet de ma demande.'}<span className="text-red-500">*</span></span>
+              </label>
+            </div>
             <p className="mt-4 text-xs leading-snug text-slate-500">{lang === 'en' ? 'By sending this request, you agree that your information will be used in accordance with the ' : 'En envoyant cette demande, vous acceptez que vos renseignements soient utilisés conformément à la '}<a href={brand.privacyUrl} target="_blank" rel="noreferrer" className="font-semibold text-sky-700 underline underline-offset-2">{lang === 'en' ? 'privacy policy' : 'politique de confidentialité'}</a>.</p>
             <div className={FOOT}><BackBtn /><NextBtn ok={oosState !== 'sending'} label={oosState === 'sending' ? (lang === 'en' ? 'Sending…' : 'Envoi…') : (lang === 'en' ? 'Send request' : 'Envoyer la demande')} onClick={() => { void submitOos(); }} /></div>
           </div>
