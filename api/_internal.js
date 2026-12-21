@@ -17,6 +17,14 @@ const KEY = process.env.INTERNAL_APP_KEY || process.env.INTERNAL_API_SECRET;
 
 export const configured = () => !!(INTERNAL && KEY);
 
+/** Preview copies (every branch except main) send NOTHING on: no lead, no
+ *  webhook, no booking (2026-12-21, so a branch can be tested to the end).
+ *  The page gets a plain "ok" and carries on to its thank-you screen. Times,
+ *  prices and the member check are still read live. The live site is
+ *  'production' and never affected, so this is safe to merge to main. */
+export const testMode = process.env.VERCEL_ENV === 'preview';
+export const notSent = (res) => res.status(200).json({ ok: true, test_mode: true });
+
 export function internalHeaders(req, json = true) {
   const ip = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   return {

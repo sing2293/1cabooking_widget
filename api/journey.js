@@ -8,10 +8,11 @@
 // recoverable from the Vercel function logs.
 // Security audit 2026-10-29: only 'visit' and 'lead' go on, and never a deal
 // number (dnum) — it let a visitor overwrite any Pipedrive deal.
-import { INTERNAL, configured, internalHeaders } from './_internal.js';
+import { INTERNAL, configured, internalHeaders, testMode, notSent } from './_internal.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
+  if (testMode) return notSent(res);
   if (!configured()) return res.status(200).json({ ok: false, reason: 'internal_api_not_configured' });
 
   const src = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};

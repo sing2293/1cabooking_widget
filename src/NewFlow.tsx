@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, CheckCircle2, Home, Building2, Flame, Sparkles, Wind, Shirt, Snowflake, Sofa, Layers, Shield, Biohazard, Wrench, ThermometerSun, Heater, Droplets, Fan, Replace, Factory, SprayCan, BrickWall, Truck, Phone, Mail, Paperclip, X, MapPin, User, CalendarDays, ClipboardCheck, PackagePlus, CalendarCheck, AirVent, Thermometer, type LucideIcon, Sun } from 'lucide-react';
+import { Check, CheckCircle2, Home, Building2, Flame, Sparkles, Wind, Shirt, Snowflake, Sofa, Layers, Shield, Biohazard, Wrench, ThermometerSun, Heater, Droplets, Fan, Replace, Factory, SprayCan, BrickWall, Truck, Phone, PhoneCall, ListChecks, ShieldCheck, MessageSquare, Mail, Paperclip, X, MapPin, User, CalendarDays, ClipboardCheck, PackagePlus, CalendarCheck, AirVent, Thermometer, type LucideIcon, Sun } from 'lucide-react';
 import HvacMini, { type HvacMode, hvacVisitMinutes, hvacDurLabel, HVAC_MAINT_FEE, WALL_AC_EXTRA_FEE, wallAcTotal } from './components/step1/HvacMini';
 import AddressAutocomplete, { type AddressParts } from './components/step3/AddressAutocomplete';
 import SlotPicker from './components/SlotPicker';
@@ -26,7 +26,7 @@ import { hvacPlanByKey, annualPerMonth } from './data/hvacPlans';
 
 type Sector = 'residential' | 'commercial';
 type Category = 'hc' | 'cleaning' | 'other';
-type Stage = 'where' | 'oos' | 'oosdone' | 'info' | 'sector' | 'category' | 'service' | 'hvac' | 'quest' | 'recommend' | 'addons' | 'slots' | 'review' | 'done';
+type Stage = 'where' | 'oos' | 'oosdone' | 'request' | 'reqdone' | 'info' | 'sector' | 'category' | 'service' | 'hvac' | 'quest' | 'recommend' | 'addons' | 'slots' | 'review' | 'done';
 type PkgId = 'basic' | 'preferred' | 'healthy-home';
 type Bi = { en: string; fr: string };
 
@@ -229,6 +229,48 @@ const OOS_SERVICES: { key: string; en: string; fr: string; icon: LucideIcon; dea
   { key: 'aeroseal', en: 'Aeroseal Duct Sealing', fr: 'Scellement Aeroseal', icon: Shield, deal: 'Aeroseal' },
   { key: 'mold', en: 'Mold Remediation', fr: 'Moisissure', icon: Biohazard, deal: 'Mold' },
 ];
+/* Ticked services as the lead names them, Heating & Cooling with what's needed and the equipment */
+const pickedServiceNames = (list: { key: string; en: string }[], picks: string[], intent: HvacIntent | null, equip: string[]) =>
+  list.filter((o) => picks.includes(o.key)).map((o) => {
+    if (o.key !== 'hvac') return o.en;
+    const what = [HVAC_INTENTS.find((i) => i.key === intent)?.en ?? '', HVAC_EQUIP.filter((e) => !e.clean && equip.includes(e.key)).map((e) => e.en).join(', ')].filter(Boolean).join(': ');
+    return what ? `${o.en} — ${what}` : o.en;
+  });
+
+/* "Not sure, or need something else?" (2026-12-21) — under the service tiles, for visitors who
+   don't want to book one service: a call back, several services, a maintenance plan, or just a
+   message. One short page each; their contact details were given on the page before. They go out
+   through sendLead, the same relays as every other lead. The Slack post shows only `services`
+   and `message`, so the first entry of `services` names the request (`lead` below). */
+type ReqKind = 'call' | 'multi' | 'plan' | 'message';
+const REQUESTS: Record<ReqKind, { en: string; fr: string; lead: string; icon: LucideIcon; title: Bi; sub: Bi; note: Bi; send: Bi }> = {
+  call: { en: 'Just call me', fr: 'Appelez-moi', lead: 'Call me back', icon: PhoneCall,
+    title: { en: 'We’ll call you', fr: 'Nous vous appellerons' },
+    sub: { en: 'Get a quote by phone, or help choosing the right service.', fr: 'Obtenez une soumission par téléphone ou de l’aide pour choisir le bon service.' },
+    note: { en: 'What is it about? (optional)', fr: 'De quoi s’agit-il? (facultatif)' },
+    send: { en: 'Request my call', fr: 'Demander mon appel' } },
+  multi: { en: 'Several services', fr: 'Plusieurs services', lead: 'Several services', icon: ListChecks,
+    title: { en: 'Which services do you need?', fr: 'De quels services avez-vous besoin?' },
+    sub: { en: 'Pick everything that applies. Our team will contact you about all of it at once.', fr: 'Cochez tout ce qui s’applique. Notre équipe vous contactera pour l’ensemble en une seule fois.' },
+    note: { en: 'Anything we should know? (optional)', fr: 'Autre chose à savoir? (facultatif)' },
+    send: { en: 'Send request', fr: 'Envoyer la demande' } },
+  plan: { en: 'Maintenance or protection plan', fr: 'Plan d’entretien ou de protection', lead: 'Maintenance plan', icon: ShieldCheck,
+    title: { en: 'Maintenance and protection plans', fr: 'Plans d’entretien et de protection' },
+    sub: { en: 'Pick the plan you’re interested in and our team will contact you to set it up. Nothing is charged today.', fr: 'Choisissez le plan qui vous intéresse et notre équipe vous contactera pour le mettre en place. Rien n’est facturé aujourd’hui.' },
+    note: { en: 'Tell us about your equipment (optional)', fr: 'Parlez-nous de votre équipement (facultatif)' },
+    send: { en: 'Send request', fr: 'Envoyer la demande' } },
+  message: { en: 'Send a message', fr: 'Envoyer un message', lead: 'Message', icon: MessageSquare,
+    title: { en: 'Send us a message', fr: 'Envoyez-nous un message' },
+    sub: { en: 'Ask a question or tell us what you need, and our team will get back to you.', fr: 'Posez une question ou dites-nous ce dont vous avez besoin, et notre équipe vous répondra.' },
+    note: { en: 'How can we help?', fr: 'Comment pouvons-nous vous aider?' },
+    send: { en: 'Send message', fr: 'Envoyer le message' } },
+};
+const CALL_TIMES: (Bi & { key: string })[] = [
+  { key: 'asap', en: 'As soon as possible', fr: 'Dès que possible' },
+  { key: 'morning', en: 'Morning', fr: 'Avant-midi' },
+  { key: 'afternoon', en: 'Afternoon', fr: 'Après-midi' },
+  { key: 'evening', en: 'Evening', fr: 'Soirée' },
+];
 
 /* Francis-style choice tile: icon in a bordered square, label underneath (Anuj) */
 const IconTile = ({ icon: I, label, on, onClick, title, check }: { icon: LucideIcon; label: string; on: boolean; onClick: () => void; title?: string; check?: boolean }) => (
@@ -312,7 +354,16 @@ export default function NewFlow() {
   const [oosHvacIntent, setOosHvacIntent] = useState<HvacIntent | null>(null);
   const [oosHvacEquip, setOosHvacEquip] = useState<string[]>([]);
   const [oosState, setOosState] = useState<'idle' | 'sending'>('idle');
-  const oosSent = useRef(false);
+  const oosSent = useRef(false); // a lead they sent themselves (out-of-area form or a request page) — no leave-lead after it
+  /* "Not sure, or need something else?" — kept apart from the booking answers, so going Back and booking is unaffected */
+  const [reqKind, setReqKind] = useState<ReqKind | null>(null);
+  const [reqAskSector, setReqAskSector] = useState(false); // opened before home / business was answered
+  const [callTime, setCallTime] = useState<string | null>(null);
+  const [reqPicks, setReqPicks] = useState<string[]>([]);
+  const [reqHvacIntent, setReqHvacIntent] = useState<HvacIntent | null>(null);
+  const [reqHvacEquip, setReqHvacEquip] = useState<string[]>([]);
+  const [reqPlan, setReqPlan] = useState<PlanChoice>(null);
+  const [reqState, setReqState] = useState<'idle' | 'sending' | 'failed'>('idle');
   const [hl, setHl] = useState(false);
   const addressText = addrText || [street, city, zip].filter(Boolean).join(', ');
   const region = useMemo(() => regionOfAddress(addressText), [addressText]);
@@ -693,6 +744,44 @@ export default function NewFlow() {
     try { localStorage.removeItem('cx_rep_ref'); } catch { /* storage blocked — nothing to clean */ } // drop what the old 30-day memory left behind
     try { return (new URLSearchParams(window.location.search).get('rep') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30); } catch { return ''; }
   });
+  /* ── the request pages: what they answered, and how the lead words it ── */
+  const reqOn = reqKind !== null && (stage === 'request' || stage === 'reqdone');
+  const reqServices: { key: string; en: string; fr: string; icon: LucideIcon; deal: string }[] = commercial
+    ? [...OOS_SERVICES.filter((s) => s.key === 'hvac'), ...[...CLEAN_COM, ...OTHER_COM].map((s) => ({ key: s.key, en: s.en, fr: s.fr, icon: iconFor(s.key), deal: s.dealType }))]
+    : OOS_SERVICES;
+  const reqPlanText = () => {
+    if (!reqPlan) return '';
+    const p = reqPlan === 'none' ? null : hvacPlanByKey(reqPlan.key);
+    return p && reqPlan !== 'none' ? `${p.name.en}, ${reqPlan.billing === 'annual' ? `yearly (${fmt(p.annual)}/year)` : `monthly (${fmt(p.monthly)}/month)`}` : 'not sure which one, wants help choosing';
+  };
+  const callTimeText = CALL_TIMES.find((c) => c.key === callTime)?.en ?? '';
+  const reqAnswers = (): string[] => [
+    reqKind === 'call' && callTimeText ? `Best time to call: ${callTimeText}` : '',
+    reqKind === 'multi' && reqPicks.length ? `Services ticked: ${pickedServiceNames(reqServices, reqPicks, reqHvacIntent, reqHvacEquip).join(', ')}` : '',
+    reqKind === 'plan' && reqPlan ? `Plan: ${reqPlanText()}` : '',
+  ].filter(Boolean);
+  /* Laid over the lead while a request page is open. sent=false is the leave-lead of someone who
+     opened the page and left: it must not read as if they had asked. */
+  const requestLead = (sent: boolean): Record<string, unknown> => {
+    if (!reqKind) return {};
+    const r = REQUESTS[reqKind];
+    const picked = reqKind === 'multi' ? reqServices.filter((s) => reqPicks.includes(s.key)) : [];
+    const looking = svc?.en ?? (category === 'hc' ? 'Heating & Cooling' : ''); // what they had opened before asking
+    const deal = reqKind === 'plan' ? 'HVAC'
+      : picked.length ? (['HVAC', 'Insulation', 'Aeroseal', 'Mold', 'Cleaning'].find((d) => picked.some((s) => s.deal === d)) ?? 'Cleaning')
+      : svc?.dealType ?? (category === 'hc' ? 'HVAC' : 'Other');
+    return {
+      request_type: reqKind, request_sent: sent,
+      deal_type: deal, category: deal === 'HVAC' ? 'hvac' : 'cleaning',
+      services: [
+        sent ? `Request: ${r.lead}${reqKind === 'plan' && reqPlan ? ` — ${reqPlanText()}` : ''}` : `Opened "${r.en}" but did not send it`,
+        ...pickedServiceNames(picked, reqPicks, reqHvacIntent, reqHvacEquip),
+        (reqKind === 'call' || reqKind === 'message') && looking ? `Was looking at: ${looking}` : '',
+      ].filter(Boolean),
+      service_ids: [`request-${reqKind}`, ...picked.map((s) => s.key)],
+      message: [sent && reqKind === 'call' && callTimeText ? `Best time to call: ${callTimeText}` : '', message.trim()].filter(Boolean).join(' — '),
+    };
+  };
   const leadSnapshot = () => {
     const q = new URLSearchParams(window.location.search);
     const cookie = (n: string) => document.cookie.match(new RegExp(`(?:^|; )${n}=([^;]*)`))?.[1] ?? '';
@@ -704,7 +793,7 @@ export default function NewFlow() {
       sector: oosPicks.length ? (oosSector === 'commercial' || oosPicks.includes('commercial') ? 'Commercial' : 'Residential') : (commercial ? 'Commercial' : 'Residential'),
       category: oosPicks.length ? (oosPicks.includes('hvac') ? 'hvac' : 'cleaning') : (svc?.hvac ? 'hvac' : 'cleaning'),
       deal_type: oosPicks.length ? (['HVAC', 'Insulation', 'Aeroseal', 'Mold', 'Cleaning'].find((d) => oosPicks.some((k) => OOS_SERVICES.find((o) => o.key === k)?.deal === d)) ?? 'Cleaning') : (svc?.dealType ?? 'Cleaning'),
-      services: oosPicks.length ? OOS_SERVICES.filter((o) => oosPicks.includes(o.key)).map((o) => o.key === 'hvac' && (oosHvacIntent || oosHvacEquip.length) ? `Heating & Cooling — ${HVAC_INTENTS.find((i) => i.key === oosHvacIntent)?.en ?? ''}${oosHvacEquip.length ? `: ${HVAC_EQUIP.filter((e) => !e.clean && oosHvacEquip.includes(e.key)).map((e) => e.en).join(', ')}` : ''}`.replace(/ — $/, '') : o.en) : (svc ? [svc.en] : []),
+      services: oosPicks.length ? pickedServiceNames(OOS_SERVICES, oosPicks, oosHvacIntent, oosHvacEquip) : (svc ? [svc.en] : []),
       service_ids: oosPicks.length ? oosPicks : (svc ? [svc.key] : []),
       other_service_description: '',
       /* blank when not answered — the placeholder's own text ("Please select an
@@ -738,11 +827,12 @@ export default function NewFlow() {
       utm_content: q.get('utm_content') ?? '', utm_term: q.get('utm_term') ?? '', utm_id: q.get('utm_id') ?? '',
       gclid: q.get('gclid') ?? '', fbclid: q.get('fbclid') ?? '', msclkid: q.get('msclkid') ?? '',
       submitted_at: new Date().toISOString(),
+      ...(reqOn ? requestLead(false) : {}),
     };
   };
   /* Everything the visitor picked so far — for the lead that fires only when
      they leave without booking (Anuj): stage reached + every answer. */
-  const STAGE_LABEL: Record<Stage, string> = { where: 'Address', oos: 'Out-of-area form', oosdone: 'Out-of-area lead sent', info: 'Contact details', sector: 'Residential / Commercial', category: 'Category', service: 'Service', hvac: 'HVAC time', quest: 'Questions', recommend: 'Package', addons: 'Add-ons', slots: 'Appointment', review: 'Review & book', done: 'Booked' };
+  const STAGE_LABEL: Record<Stage, string> = { where: 'Address', oos: 'Out-of-area form', oosdone: 'Out-of-area lead sent', request: `Request page: ${reqKind ? REQUESTS[reqKind].en : ''}`, reqdone: 'Request sent', info: 'Contact details', sector: 'Residential / Commercial', category: 'Category', service: 'Service', hvac: 'HVAC time', quest: 'Questions', recommend: 'Package', addons: 'Add-ons', slots: 'Appointment', review: 'Review & book', done: 'Booked' };
   const journeyDetail = () => ({
     stage: stage, stage_label: STAGE_LABEL[stage],
     sector: sector ?? '', category: category ?? '', service: svc?.en ?? '',
@@ -751,15 +841,17 @@ export default function NewFlow() {
     dryer_addon: dryerAdd, benefect: benefect === 'ask' ? '' : benefect,
     property_relationship: relSeen ? propRelEn() : '',
     blocked_presses: blockedPresses,
+    request: reqOn ? reqAnswers() : [],
     answers: qaNotes(),
     lines: lines.map((l) => `${l.label}: ${l.text ?? fmt(l.amount)}`),
     total: estimatesOnly ? 'Free estimate' : fmt(total),
     slot: slot ? `${slot.date} ${slot.label}` : hvacPick ? `${hvacPick.date} ${hvacPick.label}` : '',
   });
-  const journeySummary = () => {
+  const journeySummary = (reqSent = false) => {
     const j = journeyDetail();
     return [
-      `Left at: ${j.stage_label}`,
+      reqSent && reqKind ? `Request sent: ${REQUESTS[reqKind].en}` : `Left at: ${j.stage_label}`,
+      ...j.request,
       j.sector ? `Sector: ${j.sector}` : '', j.service ? `Service: ${j.service}` : '',
       j.hvac_intent ? `HVAC: ${HVAC_INTENTS.find((i) => i.key === j.hvac_intent)?.en ?? j.hvac_intent}${j.hvac_equipment.length ? ` — ${j.hvac_equipment.join(', ')}` : ''}` : '',
       j.package ? `Package: ${j.package}${j.extra_vents ? ` (+${j.extra_vents} extra vents)` : ''}` : '',
@@ -833,23 +925,50 @@ export default function NewFlow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ── out-of-area lead submit: journey (Slack + Pipedrive) + n8n, then thanks ── */
+  /* ── a lead the visitor sends themselves: journey (Slack + Pipedrive) + n8n. Both the out-of-area
+     form and the request pages go through here. false = the journey relay couldn't be reached. ── */
+  const sendLead = async (payload: Record<string, unknown>): Promise<boolean> => {
+    const post = (url: string, body: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true });
+    const [journey] = await Promise.allSettled([
+      post('/api/journey', JSON.stringify({ op: 'lead', ...payload })),
+      post('/api/lead', JSON.stringify(payload)),
+    ]);
+    return journey.status === 'fulfilled' && journey.value.ok;
+  };
+
+  /* ── out-of-area lead submit, then thanks ── */
   const oosOk = firstName.trim() !== '' && lastName.trim() !== '' && phone.replace(/\D/g, '').length === 10 && emailOk && oosPicks.length > 0 && agree;
   const submitOos = async () => {
     if (!oosOk) { setHl(true); return; }
     if (oosState === 'sending') return;
     setOosState('sending'); setHl(false);
-    const payload = { ...leadSnapshot(), lead_type: 'out_of_area', leadOnly: true, reason: 'out_of_area', submitted_at: new Date().toISOString() };
-    const body = JSON.stringify(payload);
-    try {
-      await Promise.allSettled([
-        fetch('/api/journey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'lead', ...payload }), keepalive: true }),
-        fetch('/api/lead', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }),
-      ]);
-    } catch { /* never block the visitor */ }
+    await sendLead({ ...leadSnapshot(), lead_type: 'out_of_area', leadOnly: true, reason: 'out_of_area', submitted_at: new Date().toISOString() }); // never blocks the visitor
     oosSent.current = true;
     setOosState('idle');
     go('oosdone');
+  };
+
+  /* ── request pages: open one from under the service tiles, then send it ── */
+  const openRequest = (k: ReqKind) => {
+    setReqKind(k); setReqAskSector(sector === null); setReqState('idle'); setHl(false);
+    if (k === 'multi') { // start from the service they had already opened
+      const valid = reqPicks.filter((p) => reqServices.some((s) => s.key === p));
+      const cur = svc?.key ?? (category === 'hc' ? 'hvac' : '');
+      setReqPicks(!valid.length && reqServices.some((s) => s.key === cur) ? [cur] : valid);
+    }
+    go('request');
+  };
+  const reqOk = sector !== null && (reqKind === 'call' ? callTime !== null : reqKind === 'multi' ? reqPicks.length > 0 : reqKind === 'plan' ? reqPlan !== null : message.trim() !== '');
+  const submitRequest = async () => {
+    if (!reqOk) { setHl(true); return; }
+    if (reqState === 'sending') return;
+    setReqState('sending'); setHl(false);
+    /* lead_type stays the in-area value every tool already knows; request_type says which page */
+    const sent = await sendLead({ ...leadSnapshot(), ...requestLead(true), journey_summary: journeySummary(true), lead_type: 'new_quote', leadOnly: true, reason: 'website_request', submitted_at: new Date().toISOString() });
+    if (!sent) { setReqState('failed'); return; } // someone waiting for a call must know it didn't go
+    oosSent.current = true;
+    setReqState('idle');
+    go('reqdone');
   };
 
   /* ── booking ── */
@@ -983,11 +1102,15 @@ export default function NewFlow() {
   };
 
   /* ── flow helpers ── */
-  const pickService = (s: Svc) => {
-    setSvcKey(s.key); setHvacIntent(null); setHvacEquip([]); setAns({}); setJd({}); setLocPick(null); setCrawlOver3(null); setHvacPick(null); setFiles([]); setPkg(null); setDryerAdd('ask'); setBenefect('ask'); setDryerLoc(null); setSlot(null);
+  /* Everything answered under a service tile, back to blank */
+  const clearPicks = () => {
+    setSvcKey(null); setHvacIntent(null); setHvacEquip([]); setAns({}); setJd({}); setLocPick(null); setCrawlOver3(null); setHvacPick(null); setFiles([]); setPkg(null); setDryerAdd('ask'); setBenefect('ask'); setDryerLoc(null); setSlot(null);
     setPkgConfirmed(false); setMembership(null); setIsMember(null);
-    go('quest');
   };
+  const pickService = (s: Svc) => { clearPicks(); setSvcKey(s.key); go('quest'); };
+  /* A second tap on a service open on the pick page closes it (Anuj 2026-12-21), picks included:
+     ticks left behind without their service let Continue open an empty page. */
+  const closeService = () => { clearPicks(); setCategory(null); };
   const questDone = svc?.key === 'airduct' ? (DUCT_QS.every((q) => ans[q.id] !== undefined) && (ans.vents !== 4 || ans.sqft !== undefined))
     : svc?.key === 'dryer' ? dryerLoc !== null
     : svc?.key === 'wallac' ? WALL_TIERS.some((tr) => wallUnits[tr.k] > 0)
@@ -1020,16 +1143,16 @@ export default function NewFlow() {
   const STEPS: { key: StepKey; en: string; fr: string; icon: LucideIcon; stages: Stage[]; goTo: Stage }[] = [
     { key: 'location', en: 'Location', fr: 'Adresse', icon: MapPin, stages: ['where'], goTo: 'where' },
     { key: 'contact', en: 'Contact', fr: 'Contact', icon: User, stages: ['info', 'oos'], goTo: 'info' },
-    { key: 'service', en: 'Service', fr: 'Service', icon: Wrench, stages: ['sector', 'category', 'service', 'quest', 'recommend', 'addons'], goTo: 'sector' },
+    { key: 'service', en: 'Service', fr: 'Service', icon: Wrench, stages: ['sector', 'category', 'service', 'quest', 'recommend', 'addons', 'request'], goTo: 'sector' },
     { key: 'schedule', en: 'Schedule', fr: 'Horaire', icon: CalendarDays, stages: ['slots', 'hvac'], goTo: 'slots' },
-    { key: 'review', en: 'Review', fr: 'Réserver', icon: ClipboardCheck, stages: ['review', 'done', 'oosdone'], goTo: 'review' },
+    { key: 'review', en: 'Review', fr: 'Réserver', icon: ClipboardCheck, stages: ['review', 'done', 'oosdone', 'reqdone'], goTo: 'review' },
   ];
   const stepIdx = Math.max(0, STEPS.findIndex((st) => st.stages.includes(stage)));
   /* Hidden on the out-of-area request screens, which have no Service / Schedule / Review
      (Anuj 2026-11-03); shown from the address page on, as in the two-step flow. */
-  const stepsShown = stage !== 'oos' && stage !== 'oosdone';
+  const stepsShown = stage !== 'oos' && stage !== 'oosdone' && stage !== 'reqdone';
   const jumpTo = (i: number) => {
-    if (i >= stepIdx || stage === 'done' || stage === 'oosdone' || bookState === 'loading') return;
+    if (i >= stepIdx || stage === 'done' || stage === 'oosdone' || stage === 'reqdone' || bookState === 'loading' || reqState === 'sending') return;
     const st = STEPS[i];
     go(st.key === 'schedule' && svc?.hvac ? 'hvac' : st.goTo); setDir('back');
   };
@@ -1056,6 +1179,19 @@ export default function NewFlow() {
       className={`nf-press rounded-md px-4 py-2 text-sm font-semibold transition-colors ${ok ? 'bg-sky-600 text-white hover:bg-sky-700' : 'cursor-not-allowed bg-sky-300 text-white'}`}>
       {label ?? (lang === 'en' ? 'Continue →' : 'Continuer →')}
     </button>
+  );
+  /* Heating & Cooling ticked on a request form: what's needed and which equipment (both optional) */
+  const hvacPicker = (intent: HvacIntent | null, setIntent: (v: HvacIntent | null) => void, equip: string[], setEquip: (v: string[]) => void) => (
+    <div className="nf-rise mt-5 space-y-4">
+      <div>
+        <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'Heating & Cooling — what do you need?' : 'Chauffage et climatisation — que vous faut-il?'}</p>
+        <div className="flex flex-wrap gap-2">{HVAC_INTENTS.map((i) => <button key={i.key} type="button" onClick={() => setIntent(intent === i.key ? null : i.key)} className={`nf-press rounded border px-3 py-1.5 text-[13px] font-medium ${intent === i.key ? CHIP_ON : CHIP}`}>{t(i)}</button>)}</div>
+      </div>
+      <div>
+        <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'Which equipment?' : 'Quel équipement?'} <span className="text-xs font-normal text-slate-500">{lang === 'en' ? '— optional' : '— facultatif'}</span></p>
+        <div className={TILE_GRID}>{HVAC_EQUIP.filter((e) => !e.clean).map((e) => { const on = equip.includes(e.key); return <IconTile key={e.key} icon={e.icon} label={t(e)} on={on} check onClick={() => setEquip(on ? equip.filter((k) => k !== e.key) : [...equip, e.key])} />; })}</div>
+      </div>
+    </div>
   );
   const BackBtn = () => <button onClick={back} className={BACK_BTN}>{lang === 'en' ? 'Back' : 'Retour'}</button>;
 
@@ -1235,18 +1371,7 @@ export default function NewFlow() {
               <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'What do you need?' : 'De quoi avez-vous besoin?'} <span className="text-xs font-normal text-slate-500">{lang === 'en' ? '— pick everything that applies' : '— cochez tout ce qui s’applique'}</span></p>
               <div className={`${TILE_GRID}${hl && !oosPicks.length ? ' rounded-md ring-2 ring-rose-400 ring-offset-2' : ''}`}>{OOS_SERVICES.map((o) => { const on = oosPicks.includes(o.key); return <IconTile key={o.key} icon={o.icon} label={t(o)} on={on} check onClick={() => setOosPicks(on ? oosPicks.filter((k) => k !== o.key) : [...oosPicks, o.key])} />; })}</div>
             </div>
-            {oosPicks.includes('hvac') && (
-              <div className="nf-rise mt-5 space-y-4">
-                <div>
-                  <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'Heating & Cooling — what do you need?' : 'Chauffage et climatisation — que vous faut-il?'}</p>
-                  <div className="flex flex-wrap gap-2">{HVAC_INTENTS.map((i) => <button key={i.key} type="button" onClick={() => setOosHvacIntent(oosHvacIntent === i.key ? null : i.key)} className={`nf-press rounded border px-3 py-1.5 text-[13px] font-medium ${oosHvacIntent === i.key ? CHIP_ON : CHIP}`}>{t(i)}</button>)}</div>
-                </div>
-                <div>
-                  <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'Which equipment?' : 'Quel équipement?'} <span className="text-xs font-normal text-slate-500">{lang === 'en' ? '— optional' : '— facultatif'}</span></p>
-                  <div className={TILE_GRID}>{HVAC_EQUIP.filter((e) => !e.clean).map((e) => { const on = oosHvacEquip.includes(e.key); return <IconTile key={e.key} icon={e.icon} label={t(e)} on={on} check onClick={() => setOosHvacEquip(on ? oosHvacEquip.filter((k) => k !== e.key) : [...oosHvacEquip, e.key])} />; })}</div>
-                </div>
-              </div>
-            )}
+            {oosPicks.includes('hvac') && hvacPicker(oosHvacIntent, setOosHvacIntent, oosHvacEquip, setOosHvacEquip)}
             <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder={lang === 'en' ? 'Tell us a bit about the job (optional)' : 'Parlez-nous un peu du travail (facultatif)'} className={`${PILL} mt-5 resize-y`} />
             {/* Order (Anuj 2026-10-30): the optional SMS box first, its consent paragraph right
                under it, then the required authorization. Keep a space before `${` in class
@@ -1283,11 +1408,55 @@ export default function NewFlow() {
             <div className={FOOT}><BackBtn /><NextBtn ok={oosState !== 'sending'} label={oosState === 'sending' ? (lang === 'en' ? 'Sending…' : 'Envoi…') : (lang === 'en' ? 'Send request' : 'Envoyer la demande')} onClick={() => { void submitOos(); }} /></div>
           </div>
         )}
-        {stage === 'oosdone' && (
+        {/* ── REQUEST PAGES — call me / several services / plan / message (2026-12-21) ── */}
+        {stage === 'request' && reqKind && (
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 sm:text-xl">{t(REQUESTS[reqKind].title)}</h1>
+            <p className="mt-1 text-sm text-slate-600">{t(REQUESTS[reqKind].sub)}</p>
+            {reqAskSector && (
+              <div className="mt-5">
+                <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'Is this for your home or a business?' : 'Est-ce pour votre maison ou une entreprise?'}</p>
+                <div className={`flex w-fit flex-wrap gap-2 ${hl && sector === null ? 'rounded-md ring-2 ring-rose-400 ring-offset-4' : ''}`}>{([['residential', { en: 'Residential', fr: 'Résidentiel' }], ['commercial', { en: 'Commercial', fr: 'Commercial' }]] as [Sector, Bi][]).map(([id, l]) => <button key={id} type="button" onClick={() => { if (sector !== id) { setSector(id); setReqPicks([]); } }} className={`nf-press rounded border px-3 py-1.5 text-[13px] font-medium ${sector === id ? CHIP_ON : CHIP}`}>{t(l)}</button>)}</div>
+              </div>
+            )}
+            {reqKind === 'call' && (
+              <div className="mt-5">
+                <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'When is the best time to call?' : 'Quel est le meilleur moment pour vous appeler?'}</p>
+                <div className={`flex w-fit flex-wrap gap-2 ${hl && callTime === null ? 'rounded-md ring-2 ring-rose-400 ring-offset-4' : ''}`}>{CALL_TIMES.map((c) => <button key={c.key} type="button" onClick={() => setCallTime(c.key)} className={`nf-press rounded border px-3 py-1.5 text-[13px] font-medium ${callTime === c.key ? CHIP_ON : CHIP}`}>{t(c)}</button>)}</div>
+                <p className="mt-4 text-sm text-slate-700">{lang === 'en' ? 'We’ll call you at ' : 'Nous vous appellerons au '}<b className="whitespace-nowrap text-slate-900">{phone}</b>.</p>
+              </div>
+            )}
+            {reqKind === 'multi' && (
+              <div className="mt-5">
+                <div className={`${TILE_GRID} ${hl && !reqPicks.length ? 'rounded-md ring-2 ring-rose-400 ring-offset-2' : ''}`}>{reqServices.map((o) => { const on = reqPicks.includes(o.key); return <IconTile key={o.key} icon={o.icon} label={t(o)} on={on} check onClick={() => setReqPicks(on ? reqPicks.filter((k) => k !== o.key) : [...reqPicks, o.key])} />; })}</div>
+                {reqPicks.includes('hvac') && hvacPicker(reqHvacIntent, setReqHvacIntent, reqHvacEquip, setReqHvacEquip)}
+              </div>
+            )}
+            {reqKind === 'plan' && (
+              <div className={`mt-5 ${hl && !reqPlan ? 'rounded-md ring-2 ring-rose-400 ring-offset-4' : ''}`}>
+                <HvacPlans lang={lang} value={reqPlan} onChange={setReqPlan} noneLabel={{ en: 'Not sure, help me choose', fr: 'Pas certain, aidez-moi à choisir' }} />
+              </div>
+            )}
+            <label className="mt-5 block">
+              <span className={LBL}>{t(REQUESTS[reqKind].note)}{reqKind === 'message' && <span className="text-red-500">*</span>}</span>
+              <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={reqKind === 'message' ? 5 : 3} className={`${PILL} resize-y ${reqKind === 'message' ? miss(!message.trim()) : ''}`} />
+            </label>
+            {reqKind === 'call' && <p className="mt-3 text-sm text-slate-600">{lang === 'en' ? 'Rather call us now? ' : 'Vous préférez nous appeler maintenant? '}<a href={`tel:${brand.phoneDisplay.replace(/[^0-9+]/g, '')}`} className="whitespace-nowrap font-bold text-sky-700 underline underline-offset-2">{brand.phoneDisplay}</a></p>}
+            <p className="mt-4 text-xs leading-snug text-slate-500">{lang === 'en' ? 'By sending this request, you agree that your information will be used in accordance with the ' : 'En envoyant cette demande, vous acceptez que vos renseignements soient utilisés conformément à la '}<a href={brand.privacyUrl} target="_blank" rel="noreferrer" className="font-semibold text-sky-700 underline underline-offset-2">{lang === 'en' ? 'privacy policy' : 'politique de confidentialité'}</a>.</p>
+            {reqState === 'failed' && <p role="alert" className="nf-rise mt-4 rounded-md border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">{lang === 'en' ? 'Your request didn’t go through. Please try again, or call us at ' : 'Votre demande n’a pas pu être envoyée. Réessayez ou appelez-nous au '}<a href={`tel:${brand.phoneDisplay.replace(/[^0-9+]/g, '')}`} className="whitespace-nowrap font-bold underline underline-offset-2">{brand.phoneDisplay}</a>.</p>}
+            <div className={FOOT}><BackBtn /><NextBtn ok={reqState !== 'sending'} label={reqState === 'sending' ? (lang === 'en' ? 'Sending…' : 'Envoi…') : t(REQUESTS[reqKind].send)} onClick={() => { void submitRequest(); }} /></div>
+          </div>
+        )}
+        {(stage === 'oosdone' || stage === 'reqdone') && (
           <div className="py-8 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50"><Check className="nf-check h-8 w-8 text-emerald-500" strokeWidth={2.5} /></div>
             <h1 className="mt-4 text-lg font-bold text-slate-900 sm:text-xl">{lang === 'en' ? `Thanks${firstName.trim() ? `, ${firstName.trim()}` : ''}!` : `Merci${firstName.trim() ? `, ${firstName.trim()}` : ''}!`}</h1>
-            <p className="mx-auto mt-2 max-w-md text-sm text-slate-600">{lang === 'en' ? 'We’ve received your request — our team will get in touch shortly to discuss your project and next steps.' : 'Nous avons reçu votre demande — notre équipe vous contactera sous peu pour discuter de votre projet et des prochaines étapes.'}</p>
+            <p className="mx-auto mt-2 max-w-md text-sm text-slate-600">{stage === 'reqdone' && reqKind === 'call'
+              ? (lang === 'en' ? `We’ve received your request. Our team will call you at ${phone}.` : `Nous avons reçu votre demande. Notre équipe vous appellera au ${phone}.`)
+              : stage === 'reqdone' && reqKind === 'message'
+                ? (lang === 'en' ? 'We’ve received your message. Our team will get back to you shortly.' : 'Nous avons reçu votre message. Notre équipe vous répondra sous peu.')
+                : (lang === 'en' ? 'We’ve received your request — our team will get in touch shortly to discuss your project and next steps.' : 'Nous avons reçu votre demande — notre équipe vous contactera sous peu pour discuter de votre projet et des prochaines étapes.')}</p>
+            {stage === 'reqdone' && reqKind === 'call' && callTime && <p className="mt-1 text-sm text-slate-600">{lang === 'en' ? 'Best time to call: ' : 'Meilleur moment pour appeler : '}<b className="text-slate-900">{t(CALL_TIMES.find((c) => c.key === callTime)!)}</b></p>}
             <p className="mt-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">{lang === 'en' ? 'Need us sooner?' : 'Besoin de nous plus tôt?'}</p>
             <a href={`tel:${brand.phoneDisplay.replace(/[^0-9+]/g, '')}`} className="nf-press mt-2 inline-flex items-center gap-2 rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-700"><Phone className="h-4 w-4" /> {brand.phoneDisplay}</a>
           </div>
@@ -1300,7 +1469,7 @@ export default function NewFlow() {
             <h1 className="text-lg font-bold text-slate-900 sm:text-xl">{lang === 'en' ? 'Is this for your home or a business?' : 'Est-ce pour votre maison ou une entreprise?'}</h1>
             <div className={`mt-5 ${TILE_GRID}`}>
               {([['residential', { en: 'Residential', fr: 'Résidentiel' }, { en: 'House, condo, apartment', fr: 'Maison, condo, appartement' }, Home], ['commercial', { en: 'Commercial', fr: 'Commercial' }, { en: 'Office, building, industrial', fr: 'Bureau, immeuble, industriel' }, Building2]] as [Sector, Bi, Bi, LucideIcon][]).map(([id, l, sub, I]) => (
-                <IconTile key={id} icon={I} label={t(l)} title={t(sub)} on={sector === id} onClick={() => { setSector(id); setCategory(null); setSvcKey(null); reveal('cat-block'); }} />
+                <IconTile key={id} icon={I} label={t(l)} title={t(sub)} on={sector === id} onClick={() => { setSector(id); closeService(); reveal('cat-block'); }} />
               ))}
             </div>
             {/* the next question reveals right below (Anuj) */}
@@ -1308,13 +1477,13 @@ export default function NewFlow() {
               <div id="cat-block" className="mt-8 nf-rise">
                 <h2 className="text-lg font-bold text-slate-900">{lang === 'en' ? 'What do you need help with?' : 'De quoi avez-vous besoin?'}</h2>
                 <div className={`mt-4 ${TILE_GRID}`}>
-                  <IconTile icon={Flame} label={lang === 'en' ? 'Heating & Cooling' : 'Chauffage et climatisation'} title={lang === 'en' ? 'Furnace, AC, heat pump, wall AC…' : 'Fournaise, climatiseur, thermopompe…'} on={category === 'hc'} onClick={() => { setCategory('hc'); setSvcKey(null); reveal('svc-block'); }} />
+                  <IconTile icon={Flame} label={lang === 'en' ? 'Heating & Cooling' : 'Chauffage et climatisation'} title={lang === 'en' ? 'Furnace, AC, heat pump, wall AC…' : 'Fournaise, climatiseur, thermopompe…'} on={category === 'hc'} onClick={() => { if (category === 'hc') { closeService(); return; } setCategory('hc'); setSvcKey(null); reveal('svc-block'); }} />
                   {/* the cleaning services sit right here (Anuj — no "Cleaning" tile); wall AC lives under Heating & Cooling */}
                   {(sector === 'commercial' ? CLEAN_COM : CLEAN_RES).filter((x) => x.key !== 'wallac' && !/carpet/i.test(x.key)).map((c) => (
                     <IconTile key={c.key} icon={iconFor(c.key)} label={t(c)} on={category === 'cleaning' && svcKey === c.key} onClick={() => { setCategory('cleaning'); pickService(c); }} />
                   ))}
                   {(sector === 'commercial' ? OTHER_COM : OTHER_RES).map((o) => (
-                    <IconTile key={o.key} icon={iconFor(o.key)} label={t(o)} on={category === 'other' && svcKey === o.key} onClick={() => { setCategory('other'); setSvcKey(o.key); setHvacIntent(null); setHvacEquip([]); setAns({}); setJd({}); setLocPick(null); setCrawlOver3(null); setHvacPick(null); setFiles([]); setPkg(null); setDryerAdd('ask'); setBenefect('ask'); setDryerLoc(null); setSlot(null); setPkgConfirmed(false); setMembership(null); setIsMember(null); reveal('other-block'); }} />
+                    <IconTile key={o.key} icon={iconFor(o.key)} label={t(o)} on={category === 'other' && svcKey === o.key} onClick={() => { if (category === 'other' && svcKey === o.key) { closeService(); return; } clearPicks(); setCategory('other'); setSvcKey(o.key); reveal('other-block'); }} />
                   ))}
                   {(sector === 'commercial' ? CLEAN_COM : CLEAN_RES).filter((x) => /carpet/i.test(x.key)).map((c) => (
                     <IconTile key={c.key} icon={iconFor(c.key)} label={t(c)} on={category === 'cleaning' && svcKey === c.key} onClick={() => { setCategory('cleaning'); pickService(c); }} />
@@ -1424,6 +1593,25 @@ export default function NewFlow() {
             )}
             <div className={`${TILE_GRID} ${category === 'hc' ? 'mt-2' : 'mt-5'}`}>
               {svcList.map((s) => <IconTile key={s.key} icon={iconFor(s.key)} label={t(s)} on={svcKey === s.key} onClick={() => pickService(s)} />)}
+            </div>
+          </div>
+        )}
+        {/* ── not one of the tiles: call me / several services / plan / message (2026-12-21). Gone once they
+             picked something bookable on this page: equipment under Heating & Cooling (not the tile itself —
+             Anuj), or Insulation / Aeroseal / Mold. The cleaning tiles leave the page; Back brings it back. ── */}
+        {PICK_PAGE && category !== 'other' && !(category === 'hc' && hvacEquip.length > 0) && (
+          <div className="mt-5 border-t border-slate-200 pt-3">
+            <p className="text-center text-sm font-semibold text-slate-900">{lang === 'en' ? 'Not sure, or need something else?' : 'Pas certain, ou besoin d’autre chose?'}</p>
+            {/* kept small (Anuj 2026-12-21): the call button on one line, the other three on one row (two on phones).
+                White like the others: a sky fill + sky border is how a SELECTED choice looks here. */}
+            <button type="button" onClick={() => openRequest('call')} className="nf-press mt-2 flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-sky-700 hover:border-sky-400 hover:bg-slate-50">
+              <PhoneCall className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+              <span className="sm:flex sm:items-baseline sm:gap-2"><span className="block text-sm font-bold leading-tight">{t(REQUESTS.call)}</span><span className="block text-xs leading-tight text-slate-600">{lang === 'en' ? 'Phone quote, or help choosing' : 'Soumission par téléphone ou aide au choix'}</span></span>
+            </button>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:flex">
+              {(['plan', 'multi', 'message'] as const).map((k) => { const I = REQUESTS[k].icon; return (
+                <button key={k} type="button" onClick={() => openRequest(k)} className={`nf-press flex items-center min-h-10 justify-center gap-1.5 rounded-md border px-1.5 py-2 text-left text-xs font-semibold leading-tight sm:min-h-0 sm:flex-auto sm:px-2 sm:text-[13px] ${k === 'plan' ? 'col-span-2' : ''} ${CHIP}`}><I className="h-4 w-4 shrink-0 text-sky-700" strokeWidth={1.75} />{t(REQUESTS[k])}</button>
+              ); })}
             </div>
           </div>
         )}

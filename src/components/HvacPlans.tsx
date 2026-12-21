@@ -41,7 +41,8 @@ function Rings({ n }: { n: 1 | 2 | 3 }) {
   );
 }
 
-export default function HvacPlans({ lang, value, onChange }: { lang: string; value: PlanChoice; onChange: (v: PlanChoice) => void }) {
+/** `noneLabel` replaces "Not now" where that makes no sense: the "I want a plan" request page (2026-12-21). */
+export default function HvacPlans({ lang, value, onChange, noneLabel }: { lang: string; value: PlanChoice; onChange: (v: PlanChoice) => void; noneLabel?: Bi }) {
   const L = (b: Bi) => (lang === 'fr' ? b.fr : b.en);
   const money = (n: number) => (lang === 'fr' ? `${n.toFixed(2).replace('.', ',')} $` : `$${n.toFixed(2)}`);
   const [billing, setBilling] = useState<'monthly' | 'annual'>(value && value !== 'none' ? value.billing : 'monthly');
@@ -132,7 +133,7 @@ export default function HvacPlans({ lang, value, onChange }: { lang: string; val
       <div className="mt-2 flex justify-center">
         <button type="button" onClick={() => onChange(value === 'none' ? null : 'none')}
           className={`nf-press rounded border px-3 py-1.5 text-xs font-semibold ${value === 'none' ? 'border-sky-600 bg-sky-50 text-sky-900 ring-1 ring-sky-600' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
-          {L(W.notNow)}
+          {L(noneLabel ?? W.notNow)}
         </button>
       </div>
     </div>
