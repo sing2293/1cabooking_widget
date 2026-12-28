@@ -11,8 +11,8 @@ import { useInternalCatalog, useInternalQuestions, biText, priceNumOf, INTERNAL_
 import { regionOfAddress, accountForRegion } from './data/regionAccount';
 import { fetchGreenSlots, type GreenSlot } from './greenSlots';
 import { CARPET_GROUP_MINS, AREA_RUG_MIN, RUG_RATES } from './data/extras';
-import HvacPlans, { type PlanChoice } from './components/HvacPlans';
-import { hvacPlanByKey, annualPerMonth } from './data/hvacPlans';
+import HvacPlans, { planEligible, type PlanChoice } from './components/HvacPlans';
+import { hvacPlanByKey, annualPerMonth, planCovers } from './data/hvacPlans';
 
 /* ── /new — the QUESTION-BASED customer flow (Anuj 2026-08-24) ──
    Built for someone who doesn't know HVAC terms or what they need: the info
@@ -121,6 +121,14 @@ const HVAC_QS: Q[] = [
   { id: 'hvac-working', q: { en: 'Is your heating/cooling system working properly at this time?', fr: 'Votre système de chauffage/climatisation fonctionne-t-il correctement en ce moment?' }, opts: [{ en: 'Yes', fr: 'Oui' }, { en: 'No', fr: 'Non' }] },
   { id: 'hvac-age', q: { en: 'What is the approximate age of your system?', fr: 'Quel est l’âge approximatif de votre système?' }, opts: [{ en: 'Less than 5 years old', fr: 'Moins de 5 ans' }, { en: '6 to 9 years old', fr: '6 à 9 ans' }, { en: '10 to 15 years old', fr: '10 à 15 ans' }, { en: 'Over 15 years old', fr: 'Plus de 15 ans' }, { en: 'Not sure', fr: 'Pas certain' }] },
 ];
+
+/* Which water heater, on a maintenance (2026-12-28): the plans only take a
+   tankless one. Answer 0 = tankless. */
+const HEATER_Q: Q = {
+  id: 'hvac-heater',
+  q: { en: 'Which water heater do you have?', fr: 'Quel chauffe-eau avez-vous?' },
+  opts: [{ en: 'Tankless (small box on the wall)', fr: 'Sans réservoir (petit boîtier au mur)' }, { en: 'With a tank (tall cylinder)', fr: 'Avec réservoir (grand cylindre)' }],
+};
 
 /* "When are you looking to have the work completed?" — HVAC estimates only,
    required to continue (Anuj 2026-11-24). Same keys and answers as the
@@ -367,8 +375,8 @@ export default function NewFlow() {
     setFiles((cur) => { const out = [...cur]; let total = cur.reduce((a, f) => a + f.size, 0); for (const f of picked) { if (total + f.size > MAX_TOTAL) break; out.push(f); total += f.size; } return out; });
   };
   const [hvacPick, setHvacPick] = useState<{ date: string; time: string; label: string; mode: HvacMode; units: number } | null>(null);
-  // HVAC: the maintenance plan the customer picked (1-/2-/3-Unit, monthly or
-  // annual), 'none' for "Not now", null for no answer (Anuj 2026-09-24).
+  // HVAC: the maintenance plan the customer picked (one of the 20 yearly plans,
+  // 2026-12-28), 'none' for "Not now", null for no answer (Anuj 2026-09-24).
   const [membership, setMembership] = useState<PlanChoice>(null);
   /* "ARE YOU A MEMBER?" (Anuj 2026-10-30: "We ask first are you a member or
      not? If they say yes we check and show their active plan and if no then we
@@ -378,7 +386,8 @@ export default function NewFlow() {
      Yes → the internal tool looks their plan up (/api/hvac-member-check: this
      phone + last name, a live plan at this address, paid, this year's tune-up
      unused) and the page shows what it covers on this visit. No → the plans;
-     picking one sells it with the booking and today's maintenance is $0. The
+     picking one sells it with the booking and the equipment it is for is $0
+     today (per equipment since the 20 plans of 2026-12-28). The
      internal tool works all of it out again when the booking lands — this is
      what the customer sees, never what they're charged by. */
   const [isMember, setIsMember] = useState<'yes' | 'no' | null>(null);
@@ -420,7 +429,12 @@ export default function NewFlow() {
   const wallTotal = WALL_TIERS.reduce((n, tr) => n + wallUnits[tr.k], 0);
   // The equipment this visit services, by the names the internal tool's plan
   // coverage reads ("Furnace", "Air Conditioner"…).
-  const visitEquipment = wallacSt ? ['Wall AC / Mini-Split'] : hvacEquip.filter((k) => k !== 'wallac').map((k) => HVAC_EQUIP.find((e) => e.key === k)?.en || k);
+  // A maintenance asks which water heater it is: only a tankless one is on the
+  // plans (2026-12-28), and the two names are the internal tool's.
+  const heaterAsked = !!svc?.hvac && hvacMode === 'maintenance' && hvacEquip.includes('water-heater');
+  const heaterReady = !heaterAsked || ans[HEATER_Q.id] !== undefined;
+  const heaterName = heaterAsked && ans[HEATER_Q.id] !== undefined ? (ans[HEATER_Q.id] === 0 ? 'Tankless Water Heater' : 'Tank Water Heater') : 'Water Heater';
+  const visitEquipment = wallacSt ? ['Wall AC / Mini-Split'] : hvacEquip.filter((k) => k !== 'wallac').map((k) => (k === 'water-heater' ? heaterName : HVAC_EQUIP.find((e) => e.key === k)?.en || k));
   const memberAsked = !!svc?.hvac && hvacMode !== 'estimate';
   // A plan bought with this booking: after "No", or after "Yes" when no plan
   // was found for them (Anuj 2026-10-30: "IF the customer has no plan and if
@@ -431,9 +445,13 @@ export default function NewFlow() {
   // Units their existing plan covers today (paid, tune-up unused) — the page's
   // estimate; the internal tool decides the invoice.
   const coveredByPlan = memberAsked && isMember === 'yes' && memberCheck?.found ? memberCheck.coveredUnits : 0;
+  // …and by the plan bought now: only the equipment it is for.
+  const newPlanCover = planPickedInfo && hvacMode === 'maintenance' ? planCovers(planPickedInfo, visitEquipment) : [];
+  const coveredToday = planPicked ? newPlanCover.length : coveredByPlan;
+  const planReady = !planPicked || planEligible(planPicked);
   const memberEquipKey = visitEquipment.join('|');
   useEffect(() => {
-    if (!memberAsked || isMember !== 'yes' || !visitEquipment.length) { setMemberCheck(null); setMemberChecking(false); return; }
+    if (!memberAsked || isMember !== 'yes' || !visitEquipment.length || !heaterReady) { setMemberCheck(null); setMemberChecking(false); return; }
     let gone = false;
     setMemberChecking(true);
     fetch('/api/hvac-member-check', {
@@ -602,7 +620,7 @@ export default function NewFlow() {
     /* Flat per-unit HVAC rate, shown the way the repair fee is: quoted, not
        charged online — ServiceTitan invoices it on the visit (so no tax line
        here, same as every other HVAC path). */
-    const covW = planPicked ? wallTotal : Math.min(coveredByPlan, wallTotal);
+    const covW = Math.min(coveredToday, wallTotal);
     const billW = wallTotal - covW;
     lines.push({ label: t(svc), amount: 0, text: covW > 0
       ? `${wallTotal} ${lang === 'en' ? (wallTotal === 1 ? 'unit' : 'units') : (wallTotal === 1 ? 'unité' : 'unités')} — ${covW} ${lang === 'en' ? `covered by your ${planPicked ? 'new ' : ''}plan` : `couverte(s) par votre ${planPicked ? 'nouveau ' : ''}plan`}${billW > 0 ? ` · ${billW} ${lang === 'en' ? 'billed' : 'facturée(s)'}: $${HVAC_MAINT_FEE}${billW > 1 ? ` + ${billW - 1} × $${WALL_AC_EXTRA_FEE}` : ''} = $${wallAcTotal(billW)}` : ' — $0'} — ${lang === 'en' ? 'billed on the visit' : 'facturé lors de la visite'}`
@@ -611,9 +629,8 @@ export default function NewFlow() {
   } else if (svc?.hvac) {
     const m = hvacPick?.mode ?? hvacMode;
     const n = hvacPick?.units ?? 1;
-    // Maintenance units their plan pays for: all of them with a plan bought
-    // now, else the ones their existing plan covers (2026-10-30).
-    const covN = m === 'maintenance' ? (planPicked ? n : Math.min(coveredByPlan, n)) : 0;
+    // Maintenance units a plan pays for: the one bought now, or the one they have.
+    const covN = m === 'maintenance' ? Math.min(coveredToday, n) : 0;
     /* maintenance bills $199 PER UNIT; a repair is one dispatch fee however many units (Anuj 2026-09-18) */
     lines.push({ label: t(svc), amount: 0, text: m === 'repair' ? (lang === 'en' ? `Repair visit${n > 1 ? ` · ${n} units` : ''} — one $169 dispatch fee, billed on the visit even when the repair is done. The repair itself is extra.` : `Réparation${n > 1 ? ` · ${n} unités` : ''} — un seul frais de déplacement de 169 $, facturé sur place même si la réparation est effectuée. La réparation est en sus.`) : m === 'maintenance' && covN > 0 ? (lang === 'en' ? `Maintenance / tune-up — ${n} ${n === 1 ? 'unit' : 'units'}: ${covN} covered by your ${planPicked ? 'new ' : ''}plan${n - covN > 0 ? ` · ${n - covN} × $${HVAC_MAINT_FEE} = $${(n - covN) * HVAC_MAINT_FEE}, billed on the visit` : ' — $0'}` : `Entretien — ${n} ${n === 1 ? 'unité' : 'unités'} : ${covN} couverte(s) par votre ${planPicked ? 'nouveau ' : ''}plan${n - covN > 0 ? ` · ${n - covN} × ${HVAC_MAINT_FEE} $ = ${(n - covN) * HVAC_MAINT_FEE} $, facturé lors de la visite` : ' — 0 $'}`) : m === 'maintenance' ? (lang === 'en' ? `Maintenance / tune-up — ${n} ${n === 1 ? 'unit' : 'units'} × $${HVAC_MAINT_FEE} = $${n * HVAC_MAINT_FEE}, billed on the visit` : `Entretien — ${n} ${n === 1 ? 'unité' : 'unités'} × ${HVAC_MAINT_FEE} $ = ${n * HVAC_MAINT_FEE} $, facturé lors de la visite`) : (lang === 'en' ? 'Free on-site / phone quote' : 'Soumission gratuite sur place / par téléphone') });
     if (hvacPick && m !== 'estimate') lines.push({ label: lang === 'en' ? 'Time reserved' : 'Temps réservé', amount: 0, text: `${lang === 'en' ? 'about' : 'environ'} ${hvacDurLabel(hvacVisitMinutes(n), lang)}${n > 1 ? ` (${n} ${lang === 'en' ? 'units' : 'unités'})` : ''}` });
@@ -621,9 +638,9 @@ export default function NewFlow() {
   if (svc?.hvac && planPicked && planPickedInfo) {
     // The plan bought with this booking — its own bill, not this visit's.
     const p = planPickedInfo;
-    lines.push({ label: t(p.name), amount: 0, text: planPicked.billing === 'annual'
-      ? (lang === 'en' ? `$${p.annual.toFixed(2)}/year (1 month free) — billed separately; we'll call to set up payment` : `${p.annual.toFixed(2).replace('.', ',')} $/an (1 mois gratuit) — facturé séparément; nous vous appellerons pour le paiement`)
-      : (lang === 'en' ? `$${p.monthly.toFixed(2)}/month — billed separately; we'll call to set up payment` : `${p.monthly.toFixed(2).replace('.', ',')} $/mois — facturé séparément; nous vous appellerons pour le paiement`) });
+    lines.push({ label: t(p.name), amount: 0, text: lang === 'en'
+      ? `$${p.annual.toFixed(2)}/year + tax ($${annualPerMonth(p).toFixed(2)} a month equivalent) — billed separately; we'll call to set up payment`
+      : `${p.annual.toFixed(2).replace('.', ',')} $/an + taxes (équivaut à ${annualPerMonth(p).toFixed(2).replace('.', ',')} $ par mois) — facturé séparément; nous vous appellerons pour le paiement` });
   }
   if (svc?.estimate) {
     /* estimates (HVAC & co.): one plain line, then whether a travel charge applies (Anuj) */
@@ -652,7 +669,7 @@ export default function NewFlow() {
   const qaNotes = (): string[] => {
     const out: string[] = [];
     if (svc?.key === 'airduct') for (const q of DUCT_QS) if (ans[q.id] !== undefined) out.push(`${q.q.en}: ${q.opts[ans[q.id]].en}${q.id === 'vents' && ans.vents === 5 ? ` — ${ventCount}` : ''}`);
-    if (svc?.hvac) for (const q of HVAC_QS) if (ans[q.id] !== undefined) out.push(`${q.q.en}: ${q.opts[ans[q.id]].en}`);
+    if (svc?.hvac) for (const q of heaterAsked ? [HEATER_Q, ...HVAC_QS] : HVAC_QS) if (ans[q.id] !== undefined) out.push(`${q.q.en}: ${q.opts[ans[q.id]].en}`);
     if (wallacSt) out.push(`Wall units by height: ${WALL_TIERS.filter((tr) => wallUnits[tr.k] > 0).map((tr) => `${tr.en} × ${wallUnits[tr.k]}`).join(', ') || '—'} (total ${wallTotal}: $${HVAC_MAINT_FEE} first + $${WALL_AC_EXTRA_FEE} each additional = $${wallAcTotal(wallTotal)})`);
     if (svc?.key === 'airduct' && ans.vents === 4 && ans.sqft !== undefined) out.push(`Approximate size: ${DUCT_SQFT.opts[ans.sqft].en}`);
     if (svc?.key === 'airduct') for (const q of jobQs) if (jd[q.id] !== undefined) out.push(`${biText(q.question, false)}: ${biText(q.options[jd[q.id]]?.label ?? '', false)}`);
@@ -890,12 +907,10 @@ export default function NewFlow() {
         svc.hvac && !memberAsked && membership !== null ? `Membership (Maintenance Plan): ${membership === 'none' ? 'not interested' : (() => {
           const p = hvacPlanByKey(membership.key);
           if (!p) return 'INTERESTED — follow up with next steps';
-          const how = membership.billing === 'annual'
-            ? `annual $${p.annual.toFixed(2)} ($${annualPerMonth(p).toFixed(2)}/mo — 1 month free)`
-            : `monthly $${p.monthly.toFixed(2)}/month`;
+          const how = `yearly $${p.annual.toFixed(2)} ($${annualPerMonth(p).toFixed(2)}/mo equivalent)`;
           return `WANTS the ${p.name.en} — ${how} — follow up to sign them up`;
         })()}` : '',
-        svc.hvac && memberAsked && (isMember === 'no' || planPicked) ? `Member: ${isMember === 'yes' ? 'said YES, but no active plan was found for this phone + last name at this address' : 'NO'} — ${planPicked && planPickedInfo ? `bought the ${planPickedInfo.name.en} online (${planPicked.billing === 'annual' ? `annual $${planPickedInfo.annual.toFixed(2)} ($${annualPerMonth(planPickedInfo).toFixed(2)}/mo — 1 month free)` : `monthly $${planPickedInfo.monthly.toFixed(2)}/month`}) — sold with this booking, office calls to set up payment` : 'not interested in a plan'}` : '',
+        svc.hvac && memberAsked && (isMember === 'no' || planPicked) ? `Member: ${isMember === 'yes' ? 'said YES, but no active plan was found for this phone + last name at this address' : 'NO'} — ${planPicked && planPickedInfo ? `bought the ${planPickedInfo.name.en} online (yearly $${planPickedInfo.annual.toFixed(2)}, $${annualPerMonth(planPickedInfo).toFixed(2)}/mo equivalent${planPickedInfo.tier === 'pro' ? '; customer confirmed the equipment is owned and 12 years or newer' : ''}) — sold with this booking, office calls to set up payment` : 'not interested in a plan'}` : '',
         message.trim() ? `Customer message: ${message.trim()}` : '',
       ].filter(Boolean).join('\n');
       /* Tech note = only what matters on site (Anuj): the job, vents, add-ons,
@@ -937,7 +952,7 @@ export default function NewFlow() {
             timeline: hvacPick.mode === 'estimate' && timelineAns !== undefined ? HVAC_TIMELINE_KEYS[timelineAns] : undefined,
             member: memberAsked && isMember ? (planPicked ? 'no' : isMember) : undefined,
             equipment: hvacPick.mode !== 'estimate' ? visitEquipment : undefined,
-            webPlan: planPicked ? { key: planPicked.key, billing: planPicked.billing } : undefined,
+            webPlan: planPicked ? { key: planPicked.key, billing: 'annual', eligible: planPickedInfo?.tier === 'pro' ? planEligible(planPicked) : undefined } : undefined,
             images: files.map((f) => f.dataURI), fileNames: files.map((f) => f.name),
             leadEventId: leadEventId || undefined, lead: leadSnapshot(),
           }),
@@ -1007,6 +1022,7 @@ export default function NewFlow() {
   const hvacReady = (wallacSt
     ? wallTotal > 0 // the height question IS the wall A/C question
     : hvacEquip.length > 0 && !!hvacIntent && HVAC_QS.every((q) => ans[q.id] !== undefined))
+    && heaterReady && planReady // tank or tankless; a Protection plan's two ticks
     && (!memberAsked || isMember !== null) // repair / maintenance: "Are you a member?" answered
     && (!timelineAsked || timelineAns !== undefined); // estimate: when the work should be done
   const detailReady = !svc ? false
@@ -1034,6 +1050,20 @@ export default function NewFlow() {
     go(st.key === 'schedule' && svc?.hvac ? 'hvac' : st.goTo); setDir('back');
   };
 
+  /* What the plan just picked does for this visit, per equipment: a furnace
+     plan leaves the A/C at the regular price, and no plan is for a wall unit. */
+  const planNote = (() => {
+    if (!planPickedInfo) return null;
+    const label = (e: string) => (lang === 'en' ? e : e === 'Tankless Water Heater' ? 'Chauffe-eau sans réservoir' : e === 'Tank Water Heater' ? 'Chauffe-eau avec réservoir' : e === 'Wall AC / Mini-Split' ? 'Climatiseur mural' : HVAC_EQUIP.find((x) => x.en === e)?.fr ?? e);
+    const rest = visitEquipment.filter((e) => !newPlanCover.includes(e));
+    return (
+      <div className="nf-rise mt-2 space-y-1 text-[13px] leading-snug text-slate-800">
+        <p>✓ <b>{t(planPickedInfo.name)}</b>{lang === 'en' ? ' — billed separately; we’ll call to set up payment.' : ' — facturé séparément; nous vous appellerons pour le paiement.'}</p>
+        {hvacMode === 'maintenance' && newPlanCover.length > 0 && <p className="text-emerald-700">{lang === 'en' ? `On the plan, $0 today: ${newPlanCover.map(label).join(', ')}.` : `Compris dans le plan, 0 $ aujourd’hui : ${newPlanCover.map(label).join(', ')}.`}</p>}
+        {hvacMode === 'maintenance' && rest.length > 0 && <p className="text-amber-800">{lang === 'en' ? `Not on this plan, regular price today: ${rest.map(label).join(', ')}.` : `Pas dans ce plan, prix régulier aujourd’hui : ${rest.map(label).join(', ')}.`}</p>}
+      </div>
+    );
+  })();
   const chips = (q: Q, cur: number | undefined, on: (i: number) => void) => (
     <div key={q.id} id={`q-${q.id}`} className="nf-rise">
       <p className="mb-2 text-[15px] font-semibold text-slate-900">{t(q.q)}</p>
@@ -1359,10 +1389,10 @@ export default function NewFlow() {
                   </div>); })()}
                 {!wallacSt && hvacEquip.length > 0 && hvacIntent && (
                   <div id="q-hvac-more" className="nf-rise">
-                    <div className="space-y-5">{HVAC_QS.map((q) => chips(q, ans[q.id], (i) => setAns((a) => ({ ...a, [q.id]: i }))))}{timelineAsked && chips(HVAC_TIMELINE, ans[HVAC_TIMELINE.id], (i) => setAns((a) => ({ ...a, [HVAC_TIMELINE.id]: i })))}</div>
+                    <div className="space-y-5">{heaterAsked && chips(HEATER_Q, ans[HEATER_Q.id], (i) => setAns((a) => ({ ...a, [HEATER_Q.id]: i })))}{HVAC_QS.map((q) => chips(q, ans[q.id], (i) => setAns((a) => ({ ...a, [q.id]: i }))))}{timelineAsked && chips(HVAC_TIMELINE, ans[HVAC_TIMELINE.id], (i) => setAns((a) => ({ ...a, [HVAC_TIMELINE.id]: i })))}</div>
                   </div>
                 )}
-                {memberAsked && (wallacSt ? wallTotal > 0 : hvacEquip.length > 0 && !!hvacIntent) && (
+                {memberAsked && (wallacSt ? wallTotal > 0 : hvacEquip.length > 0 && !!hvacIntent && heaterReady) && (
                   <div id="q-hvac-member" className="nf-rise">
                     <p className="mb-2 text-[15px] font-semibold text-slate-900">{lang === 'en' ? 'Are you a 1 Clean Air maintenance plan member?' : 'Êtes-vous membre d’un plan d’entretien 1 Clean Air?'}</p>
                     <div className="flex flex-wrap gap-2">
@@ -1400,10 +1430,10 @@ export default function NewFlow() {
                           <div>
                             <p className="text-slate-700">{lang === 'en' ? 'We couldn’t find an active plan for this phone number and name at this address.' : 'Nous n’avons pas trouvé de plan actif pour ce numéro et ce nom à cette adresse.'}</p>
                             <p className="mb-2 mt-1 text-[13px] text-slate-700">{hvacMode === 'maintenance'
-                              ? (lang === 'en' ? 'Add a plan now and today’s tune-up is included — $0. Or book as is: the regular price applies and the office will check your plan.' : 'Ajoutez un plan maintenant et la mise au point d’aujourd’hui est incluse — 0 $. Ou réservez tel quel : le prix régulier s’applique et le bureau vérifiera votre plan.')
+                              ? (lang === 'en' ? 'Add a yearly plan now and the tune-ups on it are $0 today. Or book as is: the regular price applies and the office will check your plan.' : 'Ajoutez un plan annuel maintenant : les mises au point qu’il comprend sont à 0 $ aujourd’hui. Ou réservez tel quel : le prix régulier s’applique et le bureau vérifiera votre plan.')
                               : (lang === 'en' ? 'Add a plan now (yearly tune-up and 10% off repairs), or book as is and the office will check your plan.' : 'Ajoutez un plan maintenant (mise au point annuelle et 10 % de rabais sur les réparations), ou réservez tel quel et le bureau vérifiera votre plan.')}</p>
-                            <HvacPlans lang={lang} value={membership} onChange={setMembership} />
-                            {planPickedInfo && <p className="nf-rise mt-2 text-[13px] text-slate-800">{hvacMode === 'maintenance' ? (lang === 'en' ? `✓ ${planPickedInfo.name.en} — today’s maintenance is $0. The plan is billed separately; we’ll call to set up payment.` : `✓ ${planPickedInfo.name.fr} — l’entretien d’aujourd’hui est à 0 $. Le plan est facturé séparément; nous vous appellerons pour le paiement.`) : (lang === 'en' ? `✓ ${planPickedInfo.name.en} — billed separately; we’ll call to set up payment.` : `✓ ${planPickedInfo.name.fr} — facturé séparément; nous vous appellerons pour le paiement.`)}</p>}
+                            <HvacPlans lang={lang} value={membership} onChange={setMembership} equipment={visitEquipment} />
+                            {planNote}
                           </div>
                         )}
                       </div>
@@ -1411,10 +1441,10 @@ export default function NewFlow() {
                     {isMember === 'no' && (
                       <div className="nf-rise mt-3 rounded-md border border-slate-200 bg-slate-50 p-3">
                         <p className="mb-2 text-[13px] text-slate-700">{hvacMode === 'maintenance'
-                          ? (lang === 'en' ? 'Add a maintenance plan and today’s tune-up is included — $0.' : 'Ajoutez un plan d’entretien et la mise au point d’aujourd’hui est incluse — 0 $.')
+                          ? (lang === 'en' ? 'Add a yearly maintenance plan and the tune-ups on it are $0 today.' : 'Ajoutez un plan d’entretien annuel : les mises au point qu’il comprend sont à 0 $ aujourd’hui.')
                           : (lang === 'en' ? 'Plans include a yearly tune-up and 10% off repairs.' : 'Les plans incluent une mise au point annuelle et 10 % de rabais sur les réparations.')}</p>
-                        <HvacPlans lang={lang} value={membership} onChange={setMembership} />
-                        {planPickedInfo && <p className="nf-rise mt-2 text-[13px] text-slate-800">{hvacMode === 'maintenance' ? (lang === 'en' ? `✓ ${planPickedInfo.name.en} — today’s maintenance is $0. The plan is billed separately; we’ll call to set up payment.` : `✓ ${planPickedInfo.name.fr} — l’entretien d’aujourd’hui est à 0 $. Le plan est facturé séparément; nous vous appellerons pour le paiement.`) : (lang === 'en' ? `✓ ${planPickedInfo.name.en} — billed separately; we’ll call to set up payment.` : `✓ ${planPickedInfo.name.fr} — facturé séparément; nous vous appellerons pour le paiement.`)}</p>}
+                        <HvacPlans lang={lang} value={membership} onChange={setMembership} equipment={visitEquipment} />
+                        {planNote}
                       </div>
                     )}
                   </div>
@@ -1446,7 +1476,7 @@ export default function NewFlow() {
               initialUnits={wallacSt ? wallTotal : Math.max(1, hvacEquip.filter((k) => k !== 'wallac').length)}
               lockUnits={wallacSt}
               wallAc={wallacSt}
-              coveredUnits={coveredByPlan}
+              coveredUnits={coveredToday}
               newPlan={!!planPicked}
               onBack={back}
               light
@@ -1739,7 +1769,7 @@ export default function NewFlow() {
                 <div className="mt-5 border-t border-slate-200 pt-4">
                   <p className="text-base font-bold text-slate-900">{lang === 'en' ? 'Maintenance plan' : 'Plan d’entretien'}</p>
                   <p className="mb-3 text-sm text-slate-600">{lang === 'en' ? 'Interested in a maintenance plan? Optional.' : 'Un plan d’entretien vous intéresse? Facultatif.'}</p>
-                  <HvacPlans lang={lang} value={membership} onChange={setMembership} />
+                  <HvacPlans lang={lang} value={membership} onChange={setMembership} equipment={visitEquipment} interestOnly />
                   {membership !== null && membership !== 'none' && <p className="nf-rise mt-2 text-sm text-slate-800">{lang === 'en' ? 'Great! We’ll get back to you to set up your plan.' : 'Super! Nous vous reviendrons pour mettre votre plan en place.'}</p>}
                 </div>
               )}

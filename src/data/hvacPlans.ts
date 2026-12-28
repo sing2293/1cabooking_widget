@@ -1,154 +1,137 @@
-// The HVAC maintenance plans we offer — 1-Unit, 2-Unit and 3-Unit (Anuj
-// 2026-09-24: the older plans and the commercial ones are no longer offered).
+// The HVAC maintenance plans the customer can pick: the 20 yearly plans of
+// 2026-12-28 (Anuj: "We just need these new 20 plans, not old ones"). They are
+// sold per piece of equipment, paid once a year, and shown with what that
+// comes to a month.
 //
-// THIS FILE EXISTS THREE TIMES, identical: the internal tool
-// (src/data/hvacPlans.ts), the customer website and the widget (each in its
-// own src/data/hvacPlans.ts). Change one, change all three.
-//
-// Prices: monthly, or the year upfront at 11 × monthly — "1 month free".
-// stId is the ServiceTitan membership type the internal tool sells; ST holds
-// the same prices (checked 2026-09-24), but the tool quotes these.
+// THIS LIST EXISTS THREE TIMES: the internal tool (src/data/hvacPlans.ts, with
+// the ServiceTitan ids), the customer website and the widget (identical in
+// both). Change a plan in one, change it in all three. The page only sends a
+// plan's key; the price charged is the internal tool's.
 export interface Bi { en: string; fr: string }
+
+/** What the customer has. 'wh' = furnace + central A/C + tankless water heater. */
+export type PlanEquip = 'furnace' | 'ac' | 'hp' | 'boiler' | 'tankless' | 'furn-ac' | 'furn-hp' | 'wh';
+export type PlanTier = 'mnt' | 'pro';
+/** Cleaning every 2 years, done by ServiceMonster: dryer vent, or duct + dryer vent. */
+export type PlanCleaning = '' | 'dv' | 'cln';
+
 export interface HvacPlanInfo {
-  key: '1u' | '2u' | '3u';
-  stId: number;
+  key: string;
+  equip: PlanEquip;
+  tier: PlanTier;
+  cleaning: PlanCleaning;
   name: Bi;
-  tagline: Bi;
-  monthly: number;
+  /** The year, before tax. */
   annual: number;
-  /** The "POPULAR STARTER PLAN" badge. */
-  popular?: boolean;
-  /** Rings in the plan's icon, outer → inner. */
-  rings: 1 | 2 | 3;
-  highlights: Bi[];
-  /** The one-line pitch — also what a booker can read out. */
-  quote: Bi;
-  included: { title: Bi; items: Bi[] }[];
+  /** The yearly tune-ups, by their ServiceTitan service names. */
+  services: string[];
 }
 
-const TEN_OFF: Bi = { en: '10% off repairs, service & parts', fr: '10 % de rabais sur les réparations, le service et les pièces' };
-const IAQ_FIVE: Bi = { en: '5% off eligible indoor air quality products', fr: '5 % de rabais sur les produits admissibles de qualité de l’air intérieur' };
-const TPR_VALVE: Bi = { en: 'Temperature & pressure-relief valve check', fr: 'Vérification de la soupape de sûreté (température et pression)' };
-const TANK_DRAIN: Bi = { en: 'Partial tank drain to reduce sediment (where accessible)', fr: 'Vidange partielle du réservoir pour réduire les sédiments (si accessible)' };
-
-export const HVAC_PLANS: HvacPlanInfo[] = [
-  {
-    key: '1u',
-    stId: 15853021,
-    name: { en: '1-Unit Maintenance Plan', fr: 'Plan d’entretien 1 unité' },
-    tagline: { en: 'For furnace-only homes', fr: 'Pour les maisons avec fournaise seulement' },
-    monthly: 14.95,
-    annual: 164.45,
-    rings: 1,
-    highlights: [
-      { en: 'One full annual furnace tune-up', fr: 'Une mise au point complète de la fournaise chaque année' },
-      { en: 'Carbon monoxide & safety testing', fr: 'Test de monoxyde de carbone et de sécurité' },
-      TEN_OFF,
-      { en: 'Priority scheduling', fr: 'Rendez-vous prioritaires' },
-    ],
-    quote: {
-      en: 'For about $15 a month, we maintain your furnace every year and give you 10% off if it ever needs service.',
-      fr: 'Pour environ 15 $ par mois, nous entretenons votre fournaise chaque année et vous obtenez 10 % de rabais si elle a besoin de service.',
-    },
-    included: [
-      {
-        title: { en: 'Member benefits', fr: 'Avantages membres' },
-        items: [
-          { en: 'Automatic annual maintenance reminders', fr: 'Rappels d’entretien annuels automatiques' },
-          { en: 'Digital system-condition report', fr: 'Rapport numérique sur l’état du système' },
-        ],
-      },
-      {
-        title: { en: 'Furnace tune-up covers', fr: 'La mise au point de la fournaise comprend' },
-        items: [
-          { en: 'Thermostat inspection & testing', fr: 'Inspection et test du thermostat' },
-          { en: 'Burner & flame sensor inspection', fr: 'Inspection du brûleur et du détecteur de flamme' },
-          { en: 'Blower motor & amperage check', fr: 'Vérification du moteur de la soufflante et de l’ampérage' },
-          { en: 'Filter inspection/replacement (customer-supplied filter)', fr: 'Inspection/remplacement du filtre (filtre fourni par le client)' },
-          { en: 'Gas piping, venting & condensate inspection', fr: 'Inspection de la tuyauterie de gaz, de l’évacuation et du condensat' },
-          { en: 'Electrical connection inspection', fr: 'Inspection des connexions électriques' },
-          { en: 'Cleaning & adjustment as needed', fr: 'Nettoyage et ajustements au besoin' },
-        ],
-      },
-    ],
-  },
-  {
-    key: '2u',
-    stId: 15845480,
-    name: { en: '2-Unit Maintenance Plan', fr: 'Plan d’entretien 2 unités' },
-    tagline: { en: 'Furnace + A/C, covered year-round', fr: 'Fournaise + climatiseur, couverts toute l’année' },
-    monthly: 24.95,
-    annual: 274.45,
-    popular: true,
-    rings: 2,
-    highlights: [
-      { en: 'Annual furnace and A/C tune-up', fr: 'Mise au point annuelle de la fournaise et du climatiseur' },
-      TEN_OFF,
-      { en: '10% off air duct cleaning', fr: '10 % de rabais sur le nettoyage des conduits d’air' },
-      { en: 'Priority booking ahead of non-members', fr: 'Réservation prioritaire avant les non-membres' },
-    ],
-    quote: {
-      en: 'For about $25 a month, both your furnace and A/C are maintained every year, with priority service and member pricing whenever you need us.',
-      fr: 'Pour environ 25 $ par mois, votre fournaise et votre climatiseur sont entretenus chaque année, avec service prioritaire et prix membres chaque fois que vous avez besoin de nous.',
-    },
-    included: [
-      {
-        title: { en: 'Everything in the 1-Unit Maintenance Plan, plus', fr: 'Tout ce que comprend le plan 1 unité, plus' },
-        items: [
-          IAQ_FIVE,
-          { en: 'Seasonal reminders for heating & cooling', fr: 'Rappels saisonniers pour le chauffage et la climatisation' },
-        ],
-      },
-      {
-        title: { en: 'Cooling tune-up covers', fr: 'La mise au point de la climatisation comprend' },
-        items: [
-          { en: 'Refrigerant-performance check', fr: 'Vérification de la performance du réfrigérant' },
-          { en: 'Condenser coil visual inspection', fr: 'Inspection visuelle du serpentin du condenseur' },
-          { en: 'Drain & condensate inspection', fr: 'Inspection du drain et du condensat' },
-          { en: 'Electrical component & capacitor testing', fr: 'Test des composants électriques et du condensateur' },
-        ],
-      },
-    ],
-  },
-  {
-    key: '3u',
-    stId: 16275289,
-    name: { en: '3-Unit Maintenance Plan', fr: 'Plan d’entretien 3 unités' },
-    tagline: { en: 'Furnace, A/C & water heater', fr: 'Fournaise, climatiseur et chauffe-eau' },
-    monthly: 29.95,
-    annual: 329.45,
-    rings: 3,
-    highlights: [
-      { en: 'Everything in the 2-Unit Maintenance Plan', fr: 'Tout ce que comprend le plan 2 unités' },
-      { en: 'Annual water heater maintenance & safety inspection', fr: 'Entretien annuel et inspection de sécurité du chauffe-eau' },
-      TANK_DRAIN,
-      TPR_VALVE,
-    ],
-    quote: {
-      en: 'For about $30 a month, we look after your furnace, A/C and water heater — with priority service and member pricing whenever you need us.',
-      fr: 'Pour environ 30 $ par mois, nous prenons soin de votre fournaise, de votre climatiseur et de votre chauffe-eau — avec service prioritaire et prix membres chaque fois que vous avez besoin de nous.',
-    },
-    included: [
-      {
-        title: { en: 'Water heater check covers', fr: 'La vérification du chauffe-eau comprend' },
-        items: [
-          { en: 'Venting & visible connection inspection', fr: 'Inspection de l’évacuation et des raccords visibles' },
-          TPR_VALVE,
-          TANK_DRAIN,
-        ],
-      },
-      {
-        title: { en: 'Also included', fr: 'Aussi inclus' },
-        items: [
-          IAQ_FIVE,
-          { en: 'Annual whole-home comfort & air-quality review', fr: 'Bilan annuel du confort et de la qualité de l’air de toute la maison' },
-        ],
-      },
-    ],
-  },
+export const PLAN_EQUIPMENT: { key: PlanEquip; label: Bi; services: string[] }[] = [
+  { key: 'furnace', label: { en: 'Furnace', fr: 'Fournaise' }, services: ['Furnace Tune Up'] },
+  { key: 'ac', label: { en: 'Central A/C', fr: 'Climatiseur central' }, services: ['Cooling Tune-up'] },
+  { key: 'hp', label: { en: 'Heat Pump', fr: 'Thermopompe' }, services: ['Heatpump Tune Up'] },
+  { key: 'boiler', label: { en: 'Boiler', fr: 'Chaudière' }, services: ['Boiler Tune-up'] },
+  { key: 'tankless', label: { en: 'Tankless Water Heater', fr: 'Chauffe-eau sans réservoir' }, services: ['Tankless Water Heater Flush'] },
+  { key: 'furn-ac', label: { en: 'Furnace + Central A/C', fr: 'Fournaise + climatiseur central' }, services: ['Furnace Tune Up', 'Cooling Tune-up'] },
+  { key: 'furn-hp', label: { en: 'Furnace + Heat Pump', fr: 'Fournaise + thermopompe' }, services: ['Furnace Tune Up', 'Heatpump Tune Up'] },
+  { key: 'wh', label: { en: 'Whole Home', fr: 'Maison complète' }, services: ['Furnace Tune Up', 'Cooling Tune-up', 'Tankless Water Heater Flush'] },
 ];
 
-export const hvacPlanByStId = (id: number): HvacPlanInfo | null => HVAC_PLANS.find((p) => p.stId === id) || null;
+export const PLAN_CLEANING: { key: PlanCleaning; label: Bi }[] = [
+  { key: '', label: { en: 'Standard', fr: 'Standard' } },
+  { key: 'dv', label: { en: '+ Dryer Vent', fr: '+ conduit de sécheuse' } },
+  { key: 'cln', label: { en: '+ Duct & Dryer Vent', fr: '+ conduits d’air et de sécheuse' } },
+];
+
+export const PLAN_TIER: Record<PlanTier, Bi> = {
+  mnt: { en: 'Maintenance', fr: 'Entretien' },
+  pro: { en: 'Protection + Maintenance', fr: 'Protection + entretien' },
+};
+
+/** A tune-up as the customer reads it. */
+export const PLAN_SERVICE_LABEL: Record<string, Bi> = {
+  'Furnace Tune Up': { en: 'Yearly furnace tune-up', fr: 'Mise au point annuelle de la fournaise' },
+  'Cooling Tune-up': { en: 'Yearly central A/C tune-up', fr: 'Mise au point annuelle du climatiseur central' },
+  'Heatpump Tune Up': { en: 'Yearly heat pump tune-up', fr: 'Mise au point annuelle de la thermopompe' },
+  'Boiler Tune-up': { en: 'Yearly boiler tune-up', fr: 'Mise au point annuelle de la chaudière' },
+  'Tankless Water Heater Flush': { en: 'Yearly tankless water heater flush', fr: 'Rinçage annuel du chauffe-eau sans réservoir' },
+};
+
+const ROWS: [equip: PlanEquip, tier: PlanTier, cleaning: PlanCleaning, annual: number][] = [
+  ['furnace', 'mnt', '', 219.45],
+  ['furnace', 'pro', '', 439.45],
+  ['ac', 'mnt', '', 219.45],
+  ['ac', 'pro', '', 439.45],
+  ['hp', 'mnt', '', 219.45],
+  ['hp', 'pro', '', 439.45],
+  ['boiler', 'mnt', '', 219.45],
+  ['boiler', 'pro', '', 439.45],
+  ['tankless', 'mnt', '', 219.45],
+  ['tankless', 'pro', '', 439.45],
+  ['furn-ac', 'mnt', '', 329.45],
+  ['furn-ac', 'pro', '', 659.45],
+  ['furn-hp', 'mnt', '', 329.45],
+  ['furn-hp', 'pro', '', 659.45],
+  ['wh', 'mnt', '', 439.45],
+  ['wh', 'pro', '', 989.45],
+  ['wh', 'mnt', 'dv', 527.45],
+  ['wh', 'pro', 'dv', 1077.45],
+  ['wh', 'mnt', 'cln', 604.45],
+  ['wh', 'pro', 'cln', 1154.45],
+];
+
+export const HVAC_PLANS: HvacPlanInfo[] = ROWS.map(([equip, tier, cleaning, annual]) => {
+  const eq = PLAN_EQUIPMENT.find((e) => e.key === equip)!;
+  const extra: Bi = cleaning === 'dv' ? { en: ' + Dryer Vent', fr: ' + conduit de sécheuse' }
+    : cleaning === 'cln' ? { en: ' + Duct & Dryer Vent', fr: ' + conduits d’air et de sécheuse' } : { en: '', fr: '' };
+  return {
+    key: `${equip}${cleaning ? `-${cleaning}` : ''}-${tier}`,
+    equip, tier, cleaning, annual, services: eq.services,
+    // The English name is ServiceTitan's own.
+    name: { en: `${eq.label.en}${extra.en} ${PLAN_TIER[tier].en} Plan`, fr: `Plan ${PLAN_TIER[tier].fr} — ${eq.label.fr}${extra.fr}` },
+  };
+});
+
 export const hvacPlanByKey = (key: string): HvacPlanInfo | null => HVAC_PLANS.find((p) => p.key === key) || null;
-/** The annual price as a monthly figure — what the "Annually" view shows. */
-export const annualPerMonth = (p: HvacPlanInfo): number => Math.round((p.annual / 12) * 100) / 100;
+/** The year as a monthly figure, as ServiceTitan's invoice line words it: 12
+ *  months for the price of 11 (Anuj 2026-12-28). Never billed that way. */
+export const annualPerMonth = (p: { annual: number }): number => Math.round((p.annual / 11) * 100) / 100;
+
+/** What a member gets besides the tune-ups (the staff guide's rules). */
+export function planExtras(p: HvacPlanInfo): Bi[] {
+  return [
+    { en: '10% off eligible repairs', fr: '10 % de rabais sur les réparations admissibles' },
+    { en: 'Priority scheduling and a digital service report', fr: 'Rendez-vous prioritaires et rapport de service numérique' },
+    ...(p.cleaning ? [p.cleaning === 'dv'
+      ? { en: 'Dryer vent cleaning every 2 years', fr: 'Nettoyage du conduit de sécheuse aux 2 ans' }
+      : { en: 'Duct and dryer vent cleaning every 2 years', fr: 'Nettoyage des conduits d’air et de sécheuse aux 2 ans' }] : []),
+    ...(p.tier === 'pro' ? [{ en: 'Up to $500 a year in covered repairs per system (1 approved repair per system a year)', fr: 'Jusqu’à 500 $ par an de réparations couvertes par système (1 réparation approuvée par système par an)' }] : []),
+  ];
+}
+
+/** The equipment names the internal tool's coverage reads, and the yearly
+ *  tune-up each one uses (its newPlanCoverage). A wall unit, a thermostat and a
+ *  water heater with a tank are on no plan. */
+const TUNE_UP: Record<string, string> = {
+  'Furnace': 'Furnace Tune Up',
+  'Air Conditioner': 'Cooling Tune-up',
+  'Heat Pump': 'Heatpump Tune Up',
+  'Boiler': 'Boiler Tune-up',
+  'Tankless Water Heater': 'Tankless Water Heater Flush',
+};
+/** The equipment on this visit that the plan pays for today. */
+export const planCovers = (p: HvacPlanInfo, equipment: string[]): string[] => equipment.filter((e) => p.services.includes(TUNE_UP[e]));
+
+/** The plan that fits the equipment picked; null = nothing to go on. */
+export function planEquipFor(equipment: string[]): PlanEquip | null {
+  const has = (e: string) => equipment.includes(e);
+  if (has('Furnace') && has('Air Conditioner') && has('Tankless Water Heater')) return 'wh';
+  if (has('Furnace') && has('Heat Pump')) return 'furn-hp';
+  if (has('Furnace') && has('Air Conditioner')) return 'furn-ac';
+  if (has('Furnace')) return 'furnace';
+  if (has('Air Conditioner')) return 'ac';
+  if (has('Heat Pump')) return 'hp';
+  if (has('Boiler')) return 'boiler';
+  return has('Tankless Water Heater') ? 'tankless' : null;
+}
